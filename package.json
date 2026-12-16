@@ -1,0 +1,32 @@
+{
+  "name": "its-vine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Its Vine! - a growing-vine physics game",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "solve": "node scripts/solve.ts all && node scripts/solve.ts full && node scripts/m0.ts topple && node scripts/m0.ts swing",
+    "tune": "node scripts/tune.ts",
+    "shots": "node scripts/shots.ts",
+    "input-check": "node scripts/input-check.ts"
+  },
+  "dependencies": {
+    "@dimforge/rapier2d-compat": "^0.21.0",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.4",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}
