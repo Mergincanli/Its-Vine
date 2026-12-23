@@ -18,6 +18,22 @@ sound is synthesised: there are no image, font or audio files.
 
 A pen works too: the tip grows and the barrel button withers back. There is no keyboard.
 
+### Reading the picture
+
+Nothing is explained in words, so everything has a sign:
+
+- **Moss means hold.** The same fresh green in every level grows on each face that will carry
+  the vine, and nowhere else. It lights up as the lantern or the tip comes near.
+- **A running glint** means slick. **Stripes** mean bouncy.
+- **The dots ahead of the tip** show the path the vine will really take. They end in two open
+  rootlets (it will hold), sliding chevrons (it will slip), small arcs (it will bounce) or a
+  red bar (no room).
+- **The ring round the lantern** is the stem left to grow, one leaf for each segment. When it is
+  empty a water drop appears.
+- **Red strokes at the tip** and a knock mean it has met a wall. It then backs out by itself.
+- **A firefly** comes after 13 seconds without progress and flies the way on, or straight to
+  water if that is what is missing. Later a small mouse shows which button would help.
+
 ## Run, build, test
 
 Needs Node 22.18 or newer.
@@ -45,8 +61,9 @@ npm test
 ```
 
 The tests run headlessly in Node: the feel targets for the vine, the length budget, the
-rootlet rules, the insect rules, every recorded solution, and that each solid's drawing covers
-its collider.
+rootlet rules, the insect rules, every recorded solution, that each solid's drawing covers its
+collider, that growth never stops in silence, that everything the vine holds on to is marked,
+that no foreground leaf hides the way on, and the piano piece.
 
 ## Deploy
 
@@ -84,18 +101,28 @@ src/sim/        the simulation: pure TypeScript, no DOM, fixed 60 Hz, determinis
   insects.ts      beetles, moths, the birds on the wire
   pilot.ts        a waypoint pilot that drives the sim through the lantern and two buttons
   replay.ts       packs and plays back per-step input
+  progress.ts     how far along the player is, for the music and the firefly
   config.ts       every tunable, plus the TITLE and CREDIT constants
   dmath.ts        deterministic sin, cos and atan2, so replays match in every browser
 src/level/
   house.ts        the one level record: colliders, waters, lamps, insect paths, beats
   solutions.ts    the pilot's solution for each beat
   dress.ts        draws the level's art from that same record
+  plant.ts        the planting: a garden of its own for every stretch
+  edges.ts        every face that holds, for the moss and the glow
+  veil.ts         draws the foreground leaves aside where they would hide the way
+  route.ts        the way up, written by scripts/route.ts
 src/art/        the look: palette roles and keys, the lock, scrolls, the shape kit
 src/render/     three.js: the 4:5 stage, parallax layers, stepped light, wet street, finish
 src/scenes/     the game (also sandbox, debug, watch) and the gallery
 src/audio/      Web Audio synthesis
+  score.ts        the piano piece as data
+  conductor.ts    decides what is played next from the player's progress
+  piano.ts        the felt piano: struck strings and a room, computed
+  music.ts        books the notes; synth.ts has the weather and the small noises
 replays/        recorded solutions: one per beat, the full run, two sandbox proofs
-scripts/        solve (regenerate replays), shots (screenshots), tune (measure the feel)
+scripts/        solve (regenerate replays), shots (screenshots), tune (measure the feel),
+                stuck (clumsy players), music (render the piece), route (the way up)
 tests/          vitest
 ```
 
@@ -128,6 +155,23 @@ tones.
 key to the next as the vine moves through the beats. Every key keeps the same value structure:
 pale sky and mist, dark house and trees, small warm lights.
 
+**The planting.** `src/art/kit/flora.ts` holds the flowers and leaves (wisteria, roses,
+hydrangeas, morning glories, toadstools, sunflowers and so on), and `src/level/plant.ts` gives
+each stretch its own mix. Flowers have their own colour roles, so the same bush is pink at the
+door, violet in the wind and gold at sunrise. They open a little wider as the vine passes.
+
+**The music.** `src/audio/score.ts` is an original waltz for felt piano, eight units of two
+bars for each of the ten stretches. The next unit is played only once the player has got
+further. Underground there is one note, then two, then three; the street gets the first whole
+tune; each later stretch has its own key and left hand; the finale plays it in full. A player
+who is stuck hears the left hand wait on the chord, thinner each time, until it is almost
+silent. Drinking rolls the current chord and falling walks down it, so the game is always in
+tune with the piece. `node scripts/music.ts out.wav` renders it as a player would hear it and
+measures loudness and harmony (`--stuck` for somebody who gets nowhere).
+
+**Clumsy players.** `node scripts/stuck.ts` lets bots with poor aim loose in every stretch and
+reports each time holding the button did nothing for more than a second.
+
 **The wet street** is a post pass that mirrors everything above the kerb line, darkens it,
 smears it sideways and ripples it.
 
@@ -144,7 +188,7 @@ per-beat table.
   opening, three moments of every beat and the finale to `shots/`. It counts pixels that are
   pure black or pure white outside weather, sparkles and lamp cores. Name parts to run fewer:
   `node scripts/shots.ts beats finale`.
-- `npm run style` measures those beat screenshots against the style rules: the share of the key
+- `npm run style` measures the beat screenshots last saved in `shots/` against the style rules: the share of the key
   colour, the share of light, the number of separate reds.
 - `node scripts/frames.ts <dir> <tick,tick,...>` and `node scripts/still.ts <out.png>
   opening|finale <seconds>` grab single moments.

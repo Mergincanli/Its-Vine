@@ -81,13 +81,14 @@ export class MeshBuilder {
     this.piv[i * 2 + 1] = o.py;
     this.anim[i * 4] = Math.round(Math.min(1, o.sway) * 255);
     this.anim[i * 4 + 1] = Math.round(o.phase * 255) & 255;
-    this.anim[i * 4 + 2] = (o.lit ? 1 : 0) + (o.part ? 2 : 0);
+    this.anim[i * 4 + 2] = (o.lit ? 1 : 0) + 2 * o.part;
     this.anim[i * 4 + 3] = Math.round(alpha * 255);
     return i;
   }
 
   add(ops: Op[]): this {
-    for (const o of ops) {
+    for (const op of ops) {
+      const o = this.dynamic ? op : slim(op);
       if (o.k === OP_LINE) this.line(o);
       else if (o.k === OP_RADIAL) this.radial(o);
       else if (o.k === OP_STRIP) this.strip(o);
@@ -294,6 +295,49 @@ export class MeshBuilder {
     g.setDrawRange(0, this.ni);
     return g;
   }
+}
+
+/** Furthest a point may be from the line that replaces it, in units: a fifth of a pixel at 1080p. */
+const SLACK = 0.0028;
+
+/** Which points of one or two parallel paths are needed to stay within the slack. */
+function needed(paths: number[][], n: number): number[] {
+  const keep = [0];
+  let from = 0;
+  for (let i = 2; i < n; i++) {
+    let ok = i - from < 9;
+    for (const p of paths) {
+      if (!ok) break;
+      const ax = p[from * 2];
+      const ay = p[from * 2 + 1];
+      const dx = p[i * 2] - ax;
+      const dy = p[i * 2 + 1] - ay;
+      const len = Math.hypot(dx, dy);
+      for (let k = from + 1; k < i && ok; k++) {
+        const qx = p[k * 2] - ax;
+        const qy = p[k * 2 + 1] - ay;
+        const along = len > 1e-9 ? (qx * dx + qy * dy) / len : 0;
+        ok = along >= 0 && along <= len && Math.abs(qx * dy - qy * dx) <= SLACK * len;
+      }
+    }
+    if (!ok) {
+      keep.push(i - 1);
+      from = i - 1;
+    }
+  }
+  keep.push(n - 1);
+  return keep;
+}
+
+/** The same shape with the points nobody could see taken out. */
+function slim(o: Op): Op {
+  const half = o.k === OP_STRIP;
+  const n = o.pts.length / (half ? 4 : 2);
+  if (n < 5 || o.k === OP_RADIAL) return o;
+  const paths = half ? [o.pts.slice(0, n * 2), o.pts.slice(n * 2)] : [o.pts];
+  const keep = needed(paths, n);
+  if (keep.length === n || (!half && o.k !== OP_LINE && keep.length < 3)) return o;
+  return { ...o, pts: paths.flatMap((p) => keep.flatMap((i) => [p[i * 2], p[i * 2 + 1]])) };
 }
 
 /** Build a static geometry from a display list. */

@@ -21,7 +21,10 @@ export function start(root: HTMLElement, mode: Mode): void {
   let key = (KEY_NAMES.includes(mode.key as KeyName) ? mode.key : 'teal') as KeyName;
   stage.setKey(key);
 
-  const ids = Object.keys(KIT);
+  // ?gallery=flora shows one group; anything else shows them all
+  const only = new URLSearchParams(location.search).get('gallery') ?? '';
+  const some = Object.keys(KIT).filter((id) => KIT[id].group === only);
+  const ids = some.length ? some : Object.keys(KIT);
   const rows = Math.ceil(ids.length / COLS);
   const boardH = rows * CELL_H + 1;
 

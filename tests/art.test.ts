@@ -109,6 +109,19 @@ describe('palette', () => {
       }
   });
 
+  it('moss is the same fresh green in every key, so it always means the same', () => {
+    for (const [name, p] of Object.entries(KEYS))
+      for (const role of [ROLE.moss0, ROLE.moss1]) {
+        const [r, g, b] = [p[role * 3], p[role * 3 + 1], p[role * 3 + 2]];
+        const mx = Math.max(r, g, b);
+        const mn = Math.min(r, g, b);
+        const hue = mx === g ? 120 + (60 * (b - r)) / (mx - mn) : (60 * (g - b)) / (mx - mn);
+        expect(hue, name).toBeGreaterThan(55);
+        expect(hue, name).toBeLessThan(125);
+        expect((mx - mn) / mx, name).toBeGreaterThan(0.38);
+      }
+  });
+
   it('keeps the value structure in every key: dark house, pale horizon', () => {
     const lum = (p: Float32Array, r: number) => 0.299 * p[r * 3] + 0.587 * p[r * 3 + 1] + 0.114 * p[r * 3 + 2];
     for (const [name, p] of Object.entries(KEYS)) {

@@ -174,6 +174,9 @@ export class Sim {
   private holdBoth = 0;
   private resproutTimer = 0;
   private popTimer = 0;
+  /** Seconds the tip has been walled in while the player holds grow. */
+  walled = 0;
+  private backAcc = 0;
   private lastLoss = 'none';
   /** Lantern pull on the tip, in weights. */
   private pullX = 0;
@@ -543,30 +546,50 @@ export class Sim {
     return hit !== null;
   }
 
-  /** Add one segment at the tip, turned toward the lantern. Returns false when walled in. */
-  private growOne(lx: number, ly: number): boolean {
+  /**
+   * The heading of a segment that would grow from (tx, ty) towards the lantern: the gentle turn
+   * if there is room, else the nearest open one. Null when walled in on every side.
+   */
+  private heading(tx: number, ty: number, from: number, lx: number, ly: number): { a: number; hard: boolean; bent: boolean } | null {
     const c = this.cfg;
-    const tip = this.tip;
-    const tx = tip.x + this.h * dcos(tip.a);
-    const ty = tip.y + this.h * dsin(tip.a);
     const want = datan2(ly - ty, lx - tx);
-    const turn = clamp(wrap(want - tip.a), -c.turnDeg * DEG, c.turnDeg * DEG);
+    const turn = clamp(wrap(want - from), -c.turnDeg * DEG, c.turnDeg * DEG);
     const first = turn >= 0 ? 1 : -1;
-    let a = 0;
-    let found = false;
-    search: for (let i = 0; i <= 11; i++) {
+    for (let i = 0; i <= 11; i++) {
       for (let k = 0; k < (i === 0 ? 1 : 2); k++) {
         const dev = (k === 0 ? first : -first) * i * 7.5 * DEG;
         const rel = turn + dev;
         if (rel > 85 * DEG || rel < -85 * DEG) continue;
-        a = tip.a + rel;
-        if (!this.blocked(tx + this.h * dcos(a), ty + this.h * dsin(a), a)) {
-          found = true;
-          break search;
-        }
+        const a = from + rel;
+        if (!this.blocked(tx + this.h * dcos(a), ty + this.h * dsin(a), a)) return { a, hard: false, bent: i > 0 };
       }
     }
-    if (!found) return false;
+    // Facing a wall head on: every gentle turn is inside it. Look all the way round, and take
+    // the open heading nearest the lantern that has room for a second segment behind it.
+    let best = Infinity;
+    let a = 0;
+    for (let i = -22; i <= 22; i++) {
+      const rel = i * 7.5 * DEG;
+      const h = from + rel;
+      const cost = Math.abs(wrap(want - h)) + Math.abs(rel) * 0.15;
+      if (cost >= best) continue;
+      const cx = tx + this.h * dcos(h);
+      const cy = ty + this.h * dsin(h);
+      if (this.blocked(cx, cy, h) || this.blocked(cx + c.segLen * dcos(h), cy + c.segLen * dsin(h), h)) continue;
+      best = cost;
+      a = h;
+    }
+    return best < Infinity ? { a, hard: true, bent: true } : null;
+  }
+
+  /** Add one segment at the tip, turned toward the lantern. Returns false when walled in. */
+  private growOne(lx: number, ly: number): boolean {
+    const tip = this.tip;
+    const tx = tip.x + this.h * dcos(tip.a);
+    const ty = tip.y + this.h * dsin(tip.a);
+    const way = this.heading(tx, ty, tip.a, lx, ly);
+    if (!way) return false;
+    const { a, hard } = way;
 
     if (this.segs.length >= this.maxLen) this.witherTail();
     const v = tip.body.linvel();
@@ -584,7 +607,62 @@ export class Sim {
       }
     }
     this.events.push({ t: 'grow', x: seg.x, y: seg.y, id: seg.id, len: this.segs.length });
+    if (hard) this.events.push({ t: 'turned', x: seg.x, y: seg.y });
     return true;
+  }
+
+  /** Walled in on every side: give up segments from the tip until there is room to turn. */
+  private backOut(): void {
+    const c = this.cfg;
+    this.walled += DT;
+    this.backAcc += DT;
+    if (this.backAcc < c.backSec) return;
+    this.backAcc = 0;
+    if (this.segs.length > c.minLen) this.loseTip('blocked');
+    else if (this.walled > 1.2) this.beginResprout('stuck');
+  }
+
+  /**
+   * Where the next `n` segments would go if the player kept the light at (lx, ly), and what
+   * they would meet. For drawing only: it reads the world and changes nothing.
+   */
+  aim(lx: number, ly: number, n: number): { pts: number[]; hit: Surface | 'wall' | null; nx: number; ny: number } {
+    const c = this.cfg;
+    const tip = this.tipPoint();
+    const pts = [tip.x, tip.y];
+    let { x, y } = tip;
+    let a = this.tip.a;
+    const reach = c.segRadius + c.rootReach;
+    const filter = groups(G_VINE, G_SOLID);
+    let clear = false;
+    for (let i = 0; i < n; i++) {
+      if (hyp(lx - x, ly - y) < c.hover) break;
+      // the same choice the vine itself will make, so the line never promises what cannot grow
+      const way = this.heading(x, y, a, lx, ly);
+      if (!way) return { pts, hit: 'wall', nx: -dcos(a), ny: -dsin(a) };
+      if (way.bent && clear) {
+        const s = a + clamp(wrap(datan2(ly - y, lx - x) - a), -c.turnDeg * DEG, c.turnDeg * DEG);
+        const hit = this.world.projectPoint({ x: x + this.h * dcos(s), y: y + this.h * dsin(s) }, false, undefined, filter);
+        return { pts, hit: hit ? (this.cols.get(hit.collider.handle)?.tag ?? null) : null, nx: -dcos(s), ny: -dsin(s) };
+      }
+      a = way.a;
+      x += c.segLen * dcos(a);
+      y += c.segLen * dsin(a);
+      pts.push(x, y);
+      const near = this.world.projectPoint({ x, y }, true, undefined, filter);
+      const d = near ? hyp(near.point.x - x, near.point.y - y) : 9;
+      if (near && d < reach && clear) {
+        const k = d > 1e-5 ? 1 / d : 0;
+        return { pts, hit: this.cols.get(near.collider.handle)?.tag ?? null, nx: (x - near.point.x) * k, ny: (y - near.point.y) * k };
+      }
+      if (d > reach * 1.6) clear = true;
+    }
+    return { pts, hit: null, nx: 0, ny: 0 };
+  }
+
+  /** How far the player is through holding both buttons, 0..1. */
+  get resproutHold(): number {
+    return Math.min(1, this.holdBoth / (this.cfg.holdSec * STEP_HZ));
   }
 
   private witherTail(): void {
@@ -972,6 +1050,8 @@ export class Sim {
     for (const s of this.segs) this.dry(s);
     for (let i = this.segs.length - 1; i >= 0; i--) this.removeSeg(i);
     this.state = 'resprout';
+    this.walled = 0;
+    this.backAcc = 0;
     this.resproutTimer = Math.ceil(this.cfg.resproutSec * STEP_HZ);
     this.stats.falls++;
     this.holdBoth = 0;
@@ -1032,9 +1112,14 @@ export class Sim {
             this.growAcc += c.growRate;
             if (this.growAcc >= STEP_HZ) {
               this.growAcc -= STEP_HZ;
-              if (!this.growOne(input.x, input.y)) {
-                this.growAcc = 0;
-                this.events.push({ t: 'blocked' });
+              if (this.growOne(input.x, input.y)) {
+                this.walled = 0;
+                this.backAcc = 0;
+              } else {
+                // keep trying every step from here on
+                this.growAcc = STEP_HZ - c.growRate;
+                if (this.walled === 0) this.events.push({ t: 'blocked', x: tp.x, y: tp.y });
+                this.backOut();
               }
             }
           }
@@ -1048,6 +1133,10 @@ export class Sim {
         } else {
           this.growAcc = Math.min(this.growAcc, STEP_HZ / 2);
           this.witherAcc = 0;
+        }
+        if (!input.grow) {
+          this.walled = 0;
+          this.backAcc = 0;
         }
       }
       if (this.state === 'play') this.touchRootlets();

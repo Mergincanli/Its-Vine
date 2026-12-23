@@ -103,7 +103,7 @@ export function twinHead(pen: Pen, arm: number, armH: number, drop: number): voi
     pen.pop();
     pen.fill(rect(d * arm - 0.018, -drop + 0.36, d * arm + 0.018, -0.02), R.ink);
   }
-  hold(pen, -arm, -armH, arm, 0, R.trim0, R.trim1, 0.05);
+  hold(pen, -arm, -armH, arm, 0, R.grip0, R.grip1, 0.05);
   for (const d of [-1, 1]) pen.fill(circle(d * arm, -armH / 2, 0.075, 12), R.ink);
   pen.fill([-0.05, 0, 0.05, 0, 0, 0.44], R.ink);
   pen.fill(circle(0, 0.16, 0.06, 10), R.ink);

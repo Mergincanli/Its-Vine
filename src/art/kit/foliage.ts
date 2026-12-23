@@ -29,13 +29,13 @@ export function grass(pen: Pen, x0: number, x1: number, y: number, h: number, se
 defKit({ id: 'grass', group: 'foliage', w: 2.4, h: 1, draw: (pen) => grass(pen, -1, 1, 0.05, 0.75, 3) });
 
 /** A clipped hedge whose top breaks like a wave. */
-export function hedge(pen: Pen, x0: number, x1: number, y: number, h: number, seed: number, o: { lit?: boolean; part?: boolean; tones?: Tone[] } = {}): void {
+export function hedge(pen: Pen, x0: number, x1: number, y: number, h: number, seed: number, o: { lit?: boolean; part?: boolean; tones?: Tone[]; lock?: number; hairs?: number } = {}): void {
   const rnd = rng(seed * 59 + 4);
   const n = Math.max(2, Math.round((x1 - x0) / (h * 0.62)));
   const order = Array.from({ length: n }, (_, i) => i).sort(() => rnd() - 0.5);
   for (const i of order) {
     const x = x0 + ((i + 0.5) / n) * (x1 - x0);
-    puff(pen, x, y + h * (0.46 + rnd() * 0.12), h * (0.5 + rnd() * 0.12), h * (0.46 + rnd() * 0.12), { seed: seed * 13 + i, lock: h * 0.36, sprigs: 0.35, sway: 0.35, lit: o.lit ?? true, part: o.part, tones: o.tones });
+    puff(pen, x, y + h * (0.46 + rnd() * 0.12), h * (0.5 + rnd() * 0.12), h * (0.46 + rnd() * 0.12), { seed: seed * 13 + i, lock: h * (o.lock ?? 0.36), hairs: o.hairs, sprigs: 0.35, sway: 0.35, lit: o.lit ?? true, part: o.part, tones: o.tones });
   }
 }
 defKit({ id: 'hedge', group: 'foliage', w: 3.2, h: 1.3, draw: (pen) => hedge(pen, -1.4, 1.4, 0.05, 1, 5) });

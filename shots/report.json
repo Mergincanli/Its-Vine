@@ -1,9 +1,9 @@
 {
-  "galleryPieces": 92,
+  "galleryPieces": 110,
   "replayFinishesInBrowser": true,
   "max": {
-    "calls": 93,
-    "triangles": 718130,
+    "calls": 128,
+    "triangles": 736059,
     "bodies": 80
   },
   "pureBlackOrWhite": {}

@@ -48,12 +48,12 @@ export function root(pen: Pen, path: Pts, w0: number, w1: number, tone: Tone, se
 defKit({ id: 'root', group: 'underground', w: 3.4, h: 2.8, draw: (pen) => (root(pen, [-1.4, 2.6, -1, 1.8, -0.2, 1.7, 0.2, 0.9], 0.34, 0.12, R.wall3, 3, 4), root(pen, [1.3, 2.6, 1.0, 1.8, 1.3, 1.1, 0.9, 0.6], 0.24, 0.08, R.trim0, 8, 3)) });
 
 /** A flagstone seen edge on: an irregular slab with a pale worn top. */
-export function flagstone(pen: Pen, x0: number, y0: number, x1: number, y1: number, seed: number, tone: Tone = R.trim0): void {
+export function flagstone(pen: Pen, x0: number, y0: number, x1: number, y1: number, seed: number, tone: Tone = R.grip2): void {
   const rnd = rng(seed * 31 + 7);
   const j = () => (rnd() - 0.5) * 0.05;
   const p = [x0 + 0.01, y0 + 0.05 + j(), x0 + (x1 - x0) * 0.35, y0 + j() * 0.6, x0 + (x1 - x0) * 0.7, y0 + 0.02 + j() * 0.6, x1 - 0.01, y0 + 0.06 + j(), x1, y1 - 0.02, x0, y1 - 0.02];
   pen.fill(p, tone);
-  pen.fill([x0, y1 - 0.075, x1, y1 - 0.065, x1, y1 - 0.015, x0, y1 - 0.015], R.trim1);
+  pen.fill([x0, y1 - 0.075, x1, y1 - 0.065, x1, y1 - 0.015, x0, y1 - 0.015], R.grip1);
   pen.line(p, true, 1.25);
   pen.line([x0 + (x1 - x0) * 0.3, y0 + 0.06, x0 + (x1 - x0) * 0.42, y1 - 0.1], false, 0.8, softInk(tone, 0.4));
 }
@@ -71,12 +71,12 @@ defKit({
       [-0.33, 0.12],
       [-0.33, -0.12],
     ]) {
-      pen.fill(circle(x, y, 0.12, 14), R.lit2).line(circle(x, y, 0.12, 14), true);
+      pen.fill(circle(x, y, 0.12, 14), [R.red, R.lit2, 0.25]).line(circle(x, y, 0.12, 14), true);
       pen.fill(circle(x, y, 0.055, 10), R.soil1).line(circle(x, y, 0.055, 10), true);
     }
-    pen.shape(rect(-0.24, -0.035, 0.5, 0.035), R.lit2);
-    pen.shape(rect(-0.18, -0.06, -0.12, 0.06), R.lit2);
-    pen.shape([0.3, -0.035, 0.3, -0.17, 0.37, -0.17, 0.37, -0.1, 0.42, -0.1, 0.42, -0.15, 0.49, -0.15, 0.49, -0.035], R.lit2);
+    pen.shape(rect(-0.24, -0.035, 0.5, 0.035), [R.red, R.lit2, 0.25]);
+    pen.shape(rect(-0.18, -0.06, -0.12, 0.06), [R.red, R.lit2, 0.25]);
+    pen.shape([0.3, -0.035, 0.3, -0.17, 0.37, -0.17, 0.37, -0.1, 0.42, -0.1, 0.42, -0.15, 0.49, -0.15, 0.49, -0.035], [R.red, R.lit2, 0.25]);
     pen.pop();
   },
 });
@@ -103,8 +103,8 @@ defKit({
   w: 0.9,
   h: 0.8,
   draw(pen) {
-    pen.shape(ellipse(0, 0.38, 0.27, 0.27, 22), R.lit1);
-    pen.shape(ellipse(-0.02, 0.4, 0.25, 0.25, 22), R.lit2);
+    pen.shape(ellipse(0, 0.38, 0.27, 0.27, 22), [R.red, R.lit1, 0.3]);
+    pen.shape(ellipse(-0.02, 0.4, 0.25, 0.25, 22), [R.red, R.lit2, 0.35]);
     pen.line(circle(-0.02, 0.4, 0.2, 20), true, 0.9);
     pen.line(move(spiral(0.13, 0.02, 1.6, 0), -0.02, 0.4), false, 1);
   },

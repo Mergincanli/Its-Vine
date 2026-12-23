@@ -1,6 +1,7 @@
 // Everything that moves, drawn fresh each frame into dynamic meshes: the vine, its trail,
 // loose and swinging things, ropes, insects, the lantern, and the weather.
 
+import { moss } from '../art/kit/moss.ts';
 import { rose, scroll, scrollBand } from '../art/curl.ts';
 import { drawLock, leaf } from '../art/locks.ts';
 import { ROLE as R, type Tone } from '../art/palette.ts';
@@ -66,14 +67,19 @@ export function drawVine(pen: Pen, sim: Sim, look: VineLook): void {
   const tipAge = look.age(segs[n - 1]);
   const pop = back(tipAge / 0.24);
 
+  // how close each run of rootlets is to letting go
+  const strain = new Array<number>(n).fill(0);
+  if (sim.state === 'play') for (const r of sim.runs()) if (!r.deep && r.cap > 0) for (let i = r.from; i <= r.to; i++) strain[i] = Math.min(1, Math.max(0, (r.load / r.cap - 0.5) / 0.45));
+
   // rootlets: a tendril reaches the surface and spreads two curling fingers along it
   for (let i = 0; i < n; i++) {
     const r = segs[i].root;
     if (!r) continue;
     const g = ease((sim.tick - r.born) / 11);
-    const fx = lerp(xs[i], r.qx, g);
+    const st = strain[i];
+    const fx = lerp(xs[i], r.qx, g) + (st > 0.4 ? Math.sin(look.time * 60 + i * 2) * 0.014 * st : 0);
     const fy = lerp(ys[i], r.qy, g);
-    const tone: Tone = r.deep ? R.fig1 : R.stem0;
+    const tone: Tone = r.deep ? R.fig1 : st > 0 ? [R.fig1, R.red, st] : R.fig1;
     const ta = Math.atan2(r.wnx, -r.wny); // along the surface
     pen.line([xs[i], ys[i], fx, fy], false, 3.4, R.ink);
     pen.line([xs[i], ys[i], fx, fy], false, 2, tone);
@@ -207,13 +213,29 @@ export interface TrailLook {
   bloomY: number | null;
 }
 
-/** Remembers where the trail already carries an ornament, so repeated climbs do not clog it. */
+/** Consecutive withered segments that join end to end. */
+interface Chain {
+  segs: number[];
+  lastId: number;
+  bx: number;
+  by: number;
+}
+
+/**
+ * The withered stem on the wall. Pieces that join end to end become one flowing line; loose
+ * bits and pieces that would pile up where the wall is already full are left out, and so
+ * repeated tries at one place do not turn into straw.
+ */
 export class Trail {
   private spots: { x: number; y: number; i: number; side: number; size: number; kind: number }[] = [];
+  private chains: Chain[] = [];
+  private grid = new Map<string, number>();
   private seen = 0;
 
   reset(): void {
     this.spots.length = 0;
+    this.chains.length = 0;
+    this.grid.clear();
     this.seen = 0;
   }
 
@@ -223,12 +245,24 @@ export class Trail {
       const s = d[i];
       const x = (s.ax + s.bx) / 2;
       const y = (s.ay + s.by) / 2;
-      if (s.id % 2) continue;
-      let near = 9;
-      for (let k = this.spots.length - 1; k >= 0; k--) near = Math.min(near, Math.hypot(this.spots[k].x - x, this.spots[k].y - y));
-      if (near < 0.4) continue;
-      const k = this.spots.length;
-      this.spots.push({ x, y, i, side: k % 2 ? 1 : -1, size: 0.34 + hash(s.id, 7) * 0.24, kind: k % 3 });
+      const cell = `${Math.round(x / 0.42)},${Math.round(y / 0.42)}`;
+      const full = this.grid.get(cell) ?? 0;
+      if (full >= 3) continue;
+      this.grid.set(cell, full + 1);
+      const c = this.chains[this.chains.length - 1];
+      if (c && s.id === c.lastId + 1 && Math.hypot(s.ax - c.bx, s.ay - c.by) < 0.17) {
+        c.segs.push(i);
+        c.lastId = s.id;
+        c.bx = s.bx;
+        c.by = s.by;
+        // the ornament waits until the line is long enough to carry it
+        if (c.segs.length < 4 || s.id % 2) continue;
+        let near = 9;
+        for (let k = this.spots.length - 1; k >= 0; k--) near = Math.min(near, Math.hypot(this.spots[k].x - x, this.spots[k].y - y));
+        if (near < 0.5) continue;
+        const k = this.spots.length;
+        this.spots.push({ x, y, i, side: k % 2 ? 1 : -1, size: 0.34 + hash(s.id, 7) * 0.24, kind: k % 3 });
+      } else this.chains.push({ segs: [i], lastId: s.id, bx: s.bx, by: s.by });
     }
     this.seen = d.length;
   }
@@ -248,10 +282,24 @@ export class Trail {
     this.plan(d);
     const bloomed = (y: number) => look.bloomY !== null && y >= look.bloomY;
     const pale: Tone = R.dried;
-    for (const s of d) {
-      const b = bloomed(s.ay);
-      if (b) pen.line([s.ax, s.ay, s.bx, s.by], false, 5, R.ink);
-      pen.line([s.ax, s.ay, s.bx, s.by], false, b ? 3 : 2.1, b ? R.stem0 : pale);
+    const lastChain = this.chains[this.chains.length - 1];
+    for (const c of this.chains) {
+      if (c.segs.length < 4 && c !== lastChain) continue;
+      if (look.bloomY !== null) {
+        for (const i of c.segs) {
+          const s = d[i];
+          const b = bloomed(s.ay);
+          if (b) pen.line([s.ax, s.ay, s.bx, s.by], false, 5, R.ink);
+          pen.line([s.ax, s.ay, s.bx, s.by], false, b ? 3 : 2.1, b ? R.stem0 : pale);
+        }
+        continue;
+      }
+      const pts: number[] = [d[c.segs[0]].ax, d[c.segs[0]].ay];
+      for (const i of c.segs) pts.push(d[i].bx, d[i].by);
+      // the line runs out to a point at both ends
+      const line = smooth(pts, false, 3);
+      const e = edges(line, (u) => 0.052 * Math.min(1, Math.min(u, 1 - u) * c.segs.length * 0.5 + 0.12));
+      pen.strip(e.left, e.right, pale);
     }
     for (const q of this.spots) {
       const s = d[q.i];
@@ -299,6 +347,9 @@ export class Trail {
 
 // ---------------------------------------------------------------- props
 
+/** A fat drop of water, point up. */
+const water = (x: number, y: number, k: number) => smooth([x, y + k * 0.95, x + k * 0.22, y + k * 0.5, x + k * 0.62, y, x + k * 0.72, y - k * 0.36, x + k * 0.48, y - k * 0.78, x, y - k * 0.95, x - k * 0.48, y - k * 0.78, x - k * 0.72, y - k * 0.36, x - k * 0.62, y, x - k * 0.22, y + k * 0.5], true, 3);
+
 export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, waterLeft: (id: string) => number): void {
   // the sign's bracket stays on the wall
   const { hx, hy } = G.sign;
@@ -311,8 +362,10 @@ export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, water
     const x = lerp(p.px, p.x, alpha);
     const y = lerp(p.py, p.y, alpha);
     pen.push(x, y, lerpAngle(p.pa, p.a, alpha));
-    if (p.piece.kit === 'flagstone') flagstone(pen, -0.25, -0.15, 0.25, 0.15, p.piece.id.length);
-    else if (p.piece.kit === 'hanging-sign') {
+    if (p.piece.kit === 'flagstone') {
+      flagstone(pen, -0.25, -0.15, 0.25, 0.15, p.piece.id.length);
+      moss(pen, 0.25, 0.15, -0.25, 0.15, 0, 1, { seed: 31, cover: 0.7, sprout: 0.5 });
+    } else if (p.piece.kit === 'hanging-sign') {
       const w = G.sign.x1 - G.sign.x0;
       const top = G.sign.y1 - hy;
       const bot = G.sign.y0 - hy;
@@ -330,6 +383,11 @@ export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, water
       pen.fill(smooth([-0.19, c + 0.13, 0.19, c + 0.13, 0.16, c - 0.02, 0.07, c - 0.12, -0.07, c - 0.12, -0.16, c - 0.02], true, 3), R.lit3);
       pen.line([-0.22, c - 0.16, 0.22, c - 0.16], false, 1.6, R.lit3);
       for (const d of [-0.07, 0.07]) pen.line(scroll(d, c + 0.17, Math.PI / 2, 0.14, d > 0 ? 1 : -1, 0.8), false, 1.1, R.lit3);
+      // it holds, so it has moss
+      moss(pen, w / 2, top, -w / 2, top, 0, 1, { seed: 4, cover: 0.8, sprout: 0.6 });
+      moss(pen, w / 2, bot, w / 2, top, 1, 0, { seed: 9, cover: 0.55, size: 0.85, sprout: 0.2 });
+      moss(pen, -w / 2, top, -w / 2, bot, -1, 0, { seed: 12, cover: 0.55, size: 0.85, sprout: 0.2 });
+      moss(pen, -w / 2, bot, w / 2, bot, 0, -1, { seed: 15, cover: 0.5, size: 0.85, sprout: 0.2 });
     }
     pen.pop();
   }
@@ -343,13 +401,20 @@ export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, water
       if (i === 0) pts.push(x - Math.cos(a) * l.half, y - Math.sin(a) * l.half);
       pts.push(x + Math.cos(a) * l.half, y + Math.sin(a) * l.half);
     });
-    if (rope.id === 'wire') {
-      pen.line(pts, false, 4.6, R.ink);
-      pen.line(pts, false, 2.8, R.red);
-    } else {
-      pen.line(pts, false, 1.6);
-      for (let i = 2; i < pts.length - 2; i += 4) bulb(pen, pts[i], pts[i + 1], 1.25);
-    }
+    const wire = rope.id === 'wire';
+    if (wire) pen.line(pts, false, 4.6, R.ink).line(pts, false, 2.8, R.red);
+    else pen.line(pts, false, 1.6);
+    // a rope that holds has moss on it, like everything that holds
+    if (sim.level.ropes.find((r) => r.id === rope.id)?.tag === 'grip')
+      for (let i = 0; i + 3 < pts.length; i += 2) {
+        const dx = pts[i + 2] - pts[i];
+        const dy = pts[i + 3] - pts[i + 1];
+        const l = (Math.hypot(dx, dy) || 1) * Math.sign(dx || 1);
+        const nx = -dy / l;
+        const ny = dx / l;
+        moss(pen, pts[i] + nx * 0.03, pts[i + 1] + ny * 0.03, pts[i + 2] + nx * 0.03, pts[i + 3] + ny * 0.03, nx, ny, { seed: 21 + i, cover: 0.62, size: 0.9, sprout: 0.45 });
+      }
+    if (!wire) for (let i = 2; i < pts.length - 2; i += 4) bulb(pen, pts[i], pts[i + 1], 1.25);
   }
 
   // water: light, so lineless; it dims once it has been drunk
@@ -357,15 +422,25 @@ export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, water
     const g = waterLeft(w.id);
     const beat = 1 + 0.07 * Math.sin(time * 2.2 + w.x);
     if (w.kit === 'puddle') {
+      pen.glow(w.x, 0.2, 1.5, R.water1, 0.75 * g);
       pen.alpha(0.35 + 0.65 * g);
-      pen.fill(ellipse(w.x, 0.03, 0.74, 0.085, 26), R.water1);
-      pen.fill(ellipse(w.x - 0.06, 0.04, 0.5, 0.05, 20), [R.water1, R.water0, 0.4 + 0.6 * g]);
-      for (let k = 0; k < 2; k++) {
-        const t = (time * 0.6 + k * 0.5) % 1;
-        pen.alpha(g * (1 - t)).line(ellipse(w.x + (k ? 0.26 : -0.2), 0.045, 0.34 * t, 0.045 * t, 16), true, 1, R.white);
+      pen.fill(ellipse(w.x, 0.05, 0.92, 0.15, 30), R.water1);
+      pen.fill(ellipse(w.x - 0.05, 0.07, 0.68, 0.095, 24), [R.water1, R.water0, 0.4 + 0.6 * g]);
+      for (let k = 0; k < 3; k++) {
+        const t = (time * 0.5 + k / 3) % 1;
+        pen.alpha(g * (1 - t)).line(ellipse(w.x + (k - 1) * 0.24, 0.075, 0.5 * t, 0.075 * t, 18), true, 1.3, R.white);
+      }
+      // drops leap out of it where the rain lands: this is water to drink
+      for (let k = 0; k < 4; k++) {
+        const t = (time * 0.75 + k * 0.27) % 1;
+        const x = w.x + (k - 1.5) * 0.3 + (k % 2 ? 0.12 : -0.12) * t;
+        pen.alpha(g * Math.min(1, (1 - t) * 3)).fill(water(x, 0.12 + Math.sin(t * Math.PI) * (0.34 + 0.12 * (k % 3)), 0.075), R.water0);
       }
       pen.alpha(1);
-      if (g > 0.4) sparkle(pen, w.x + 0.28, 0.1, 0.16 * g * beat, R.white);
+      const s = 0.2 * beat;
+      const y = 0.72 + 0.06 * Math.sin(time * 2.2);
+      pen.alpha(g).fill(water(w.x, y, s), R.water1).fill(water(w.x + s * 0.04, y - s * 0.1, s * 0.74), [R.water1, R.water0, 0.55]).fill(ellipse(w.x - s * 0.24, y - s * 0.3, s * 0.13, s * 0.26, 10), R.water0).alpha(1);
+      if (g > 0.4) sparkle(pen, w.x + 0.1, y + 0.1, 0.24 * g * beat, R.white);
       continue;
     }
     pen.glow(w.x, w.y, w.r * 1.7, R.water1, 0.25 + 0.6 * g);
@@ -377,14 +452,13 @@ export function drawProps(pen: Pen, sim: Sim, alpha: number, time: number, water
     // a hanging drop, fat with light, and those already falling
     const s = w.r * 0.5 * beat;
     pen.alpha(0.4 + 0.6 * g);
-    const drop = (x: number, y: number, k: number) => smooth([x, y + k * 0.95, x + k * 0.22, y + k * 0.5, x + k * 0.62, y, x + k * 0.72, y - k * 0.36, x + k * 0.48, y - k * 0.78, x, y - k * 0.95, x - k * 0.48, y - k * 0.78, x - k * 0.72, y - k * 0.36, x - k * 0.62, y, x - k * 0.22, y + k * 0.5], true, 3);
-    pen.fill(drop(w.x, w.y, s), R.water1);
-    pen.fill(drop(w.x + s * 0.04, w.y - s * 0.1, s * 0.74), [R.water1, R.water0, 0.55]);
+    pen.fill(water(w.x, w.y, s), R.water1);
+    pen.fill(water(w.x + s * 0.04, w.y - s * 0.1, s * 0.74), [R.water1, R.water0, 0.55]);
     pen.fill(ellipse(w.x - s * 0.24, w.y - s * 0.3, s * 0.13, s * 0.26, 10), R.water0);
     pen.alpha(1);
     for (let k = 0; k < 3; k++) {
       const t = (time * 0.8 + k / 3) % 1;
-      pen.alpha(g * (1 - t * 0.8)).fill(drop(w.x + (k - 1) * 0.03, w.y - 0.22 - t * t * 1.1, 0.075), R.water0).alpha(1);
+      pen.alpha(g * (1 - t * 0.8)).fill(water(w.x + (k - 1) * 0.03, w.y - 0.22 - t * t * 1.1, 0.075), R.water0).alpha(1);
     }
     if (g > 0.4) sparkle(pen, w.x + s * 0.3, w.y + s * 0.3, 0.2 * g * beat, R.white);
   }
@@ -421,11 +495,11 @@ export function drawInsects(pen: Pen, sim: Sim, alpha: number, time: number): vo
 }
 
 /**
- * The lantern: a small brass cage round a flame, with a four-point star. The ring of leaf
- * ticks shows how many segments can still grow before the tail starts to wither.
+ * The lantern: a small brass cage round a flame, with a four-point star. The guide draws the
+ * ring round it.
  */
-export function drawLantern(pen: Pen, x: number, y: number, bright: number, spare: number, time: number): void {
-  const r = 0.13 + 0.03 * bright;
+export function drawLantern(pen: Pen, x: number, y: number, bright: number, time: number): void {
+  const r = 0.15 + 0.03 * bright;
   pen.glow(x, y, 0.62 + 0.4 * bright, R.lit2, 0.5 + 0.3 * bright);
   sparkle(pen, x, y, 0.42 + 0.22 * bright + 0.03 * Math.sin(time * 5), R.lamp0, 0.07);
   pen.radial(x, y, r * 1.12, R.lamp0, R.lamp1, r * 1.35, 18);
@@ -434,17 +508,6 @@ export function drawLantern(pen: Pen, x: number, y: number, bright: number, spar
   pen.fill(rrect(x - r * 0.62, y + r * 1.22, x + r * 0.62, y + r * 1.52, 0.015), R.ink);
   pen.fill(rrect(x - r * 0.62, y - r * 1.5, x + r * 0.62, y - r * 1.2, 0.015), R.ink);
   pen.line(circle(x, y + r * 1.85, r * 0.36, 10), true, 1.4);
-  const ring = 0.5;
-  for (let i = 0; i < spare; i++) {
-    const a = Math.PI / 2 - ((i - (spare - 1) / 2) * TAU) / 30 - Math.PI;
-    const ux = Math.cos(a);
-    const uy = Math.sin(a);
-    const cx = x + ux * ring;
-    const cy = y + uy * ring;
-    const g = 0.055;
-    const p = [cx - ux * g, cy - uy * g, cx - uy * g * 0.55, cy + ux * g * 0.55, cx + ux * g * 1.5, cy + uy * g * 1.5, cx + uy * g * 0.55, cy - ux * g * 0.55];
-    pen.fill(p, R.fig1).line(p, true, 0.9);
-  }
 }
 
 /** A ladybird riding a leaf of the vine. */

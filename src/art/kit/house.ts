@@ -13,10 +13,10 @@ export const WALL_INK: Tone = [R.ink, R.wall2, 0.5];
 export const SOFT_INK: Tone = [R.ink, R.wall2, 0.4];
 
 /** A solid that holds: flat body, lit top face, full line. */
-export function hold(pen: Pen, x0: number, y0: number, x1: number, y1: number, tone: Tone = R.trim0, top: Tone = R.trim1, lip = 0.055): void {
+export function hold(pen: Pen, x0: number, y0: number, x1: number, y1: number, tone: Tone = R.grip0, top: Tone = R.grip1, lip = 0.07): void {
   pen.fill(rect(x0, y0, x1, y1), tone);
   pen.fill(rect(x0, y1 - lip, x1, y1), top);
-  pen.line(rect(x0, y0, x1, y1), true, 1.25);
+  pen.line(rect(x0, y0, x1, y1), true, 1.5);
 }
 
 /** Sparse brick courses that gather in patches, the way an engraver hints at a wall. */
@@ -317,7 +317,7 @@ export function cornice(pen: Pen, x0: number, y0: number, x1: number, y1: number
   const h = y1 - y0;
   const b = [0, 0.13, 0.2, 0.52, 0.62, 0.74, 0.84, 1];
   const out = [0.02, 0.05, 0.02, 0.06, 0.1, 0.16, 0.2];
-  const tones: Tone[] = [R.trim0, R.trim1, R.trim0, R.trim1, R.trim0, R.trim0, R.trim1];
+  const tones: Tone[] = [R.grip0, R.grip1, R.grip0, R.grip1, R.grip0, R.grip0, R.grip1];
   for (let i = 0; i < 7; i++) {
     const q = rect(x0 - out[i], y0 + h * b[i], x1 + out[i], y0 + h * b[i + 1]);
     pen.fill(q, tones[i]).line(q, true, 1);
@@ -330,7 +330,7 @@ export function cornice(pen: Pen, x0: number, y0: number, x1: number, y1: number
   const m = Math.round((x1 - x0) / 0.15);
   for (let i = 0; i < m; i++) {
     const cx = x0 + ((i + 0.5) / m) * (x1 - x0);
-    pen.shape(rect(cx - 0.038, y0 + h * 0.62, cx + 0.038, y0 + h * 0.74), R.trim1, 0.9);
+    pen.shape(rect(cx - 0.038, y0 + h * 0.62, cx + 0.038, y0 + h * 0.74), R.grip1, 0.9);
   }
   for (const t of [0.79, 0.9, 0.95]) pen.line([x0 - 0.16, y0 + h * t, x1 + 0.16, y0 + h * t], false, 0.8);
   pen.line([x0 - 0.2, y1, x1 + 0.2, y1], false, 1.3);
@@ -390,7 +390,7 @@ defKit({
       const d = x < (o.x0 + o.x1) / 2 ? 1 : -1;
       pen.line(scroll(x, o.y0, -Math.PI / 2 + d * 0.1, 0.55, d, 1.1), false, 1.5, SOFT_INK);
     }
-    hold(pen, o.x0, o.y0, o.x1, o.y1, R.trim0, R.trim1, 0.045);
+    hold(pen, o.x0, o.y0, o.x1, o.y1, R.grip0, R.grip1, 0.05);
   },
 });
 
@@ -399,9 +399,9 @@ export function ladder(pen: Pen, x: number, y0: number, y1: number, w: number): 
   const n = Math.max(2, Math.round((y1 - y0) / 0.24));
   for (let i = 0; i < n; i++) {
     const y = y0 + ((i + 0.6) / n) * (y1 - y0);
-    pen.fill(rect(x - w / 2, y - 0.02, x + w / 2, y + 0.02), R.trim1).line([x - w / 2, y - 0.02, x + w / 2, y - 0.02]);
+    pen.fill(rect(x - w / 2, y - 0.02, x + w / 2, y + 0.02), R.grip1).line([x - w / 2, y - 0.02, x + w / 2, y - 0.02]);
   }
-  for (const d of [-1, 1]) hold(pen, x + (d * w) / 2 - 0.035, y0, x + (d * w) / 2 + 0.035, y1, R.trim0, R.trim0);
+  for (const d of [-1, 1]) hold(pen, x + (d * w) / 2 - 0.035, y0, x + (d * w) / 2 + 0.035, y1, R.grip0, R.grip0);
 }
 
 defKit({ id: 'ladder', group: 'house', w: 1, h: 2.2, draw: (pen) => ladder(pen, 0, 0.1, 2.1, 0.4) });
@@ -442,13 +442,13 @@ defKit({
   h: 3,
   sample: { x0: -0.1, y0: 0.1, x1: 0.1, y1: 2.9 },
   draw(pen, o) {
-    pen.fill(rect(o.x0, o.y0, o.x1, o.y1), R.trim0);
-    pen.fill(rect(o.x1 - 0.06, o.y0, o.x1 - 0.015, o.y1), R.trim1);
+    pen.fill(rect(o.x0, o.y0, o.x1, o.y1), R.grip0);
+    pen.fill(rect(o.x1 - 0.06, o.y0, o.x1 - 0.015, o.y1), R.grip1);
     pen.line(rect(o.x0, o.y0, o.x1, o.y1), true, 1.25);
     const n = Math.max(1, Math.round((o.y1 - o.y0) / 1));
     for (let i = 0; i <= n; i++) {
       const y = o.y0 + 0.02 + (i / n) * (o.y1 - o.y0 - 0.14);
-      pen.shape(rrect(o.x0 - 0.05, y, o.x1 + 0.05, y + 0.1, 0.02), R.trim1);
+      pen.shape(rrect(o.x0 - 0.05, y, o.x1 + 0.05, y + 0.1, 0.02), R.grip1);
     }
   },
 });
@@ -503,9 +503,9 @@ defKit({
     const cx = (o.x0 + o.x1) / 2;
     hold(pen, o.x0, o.y0, o.x1, o.y1);
     pen.line(rect(o.x0 + 0.05, o.y0 + 0.24, o.x1 - 0.05, o.y1 - 0.2), true, 0.9);
-    pen.shape(rect(o.x0 - 0.05, o.y0, o.x1 + 0.05, o.y0 + 0.14), R.trim1);
-    pen.shape(rect(o.x0 - 0.06, o.y1 - 0.08, o.x1 + 0.06, o.y1), R.trim1);
-    pen.shape(circle(cx, o.y1 + 0.13, 0.13, 16), R.trim1);
+    pen.shape(rect(o.x0 - 0.05, o.y0, o.x1 + 0.05, o.y0 + 0.14), R.grip1);
+    pen.shape(rect(o.x0 - 0.06, o.y1 - 0.08, o.x1 + 0.06, o.y1), R.grip1);
+    pen.shape(circle(cx, o.y1 + 0.13, 0.13, 16), R.grip1);
     pen.line(move(spiral(0.09, 0.02, 1.2, 0), cx, o.y1 + 0.13));
   },
 });
@@ -650,7 +650,7 @@ defKit({
       }
     }
     pen.line(rect(o.x0, o.y0, o.x1, o.y1), true, 1.25);
-    for (let i = 0; i < 3; i++) hold(pen, o.x0 - 0.03 - i * 0.03, o.y1 - 0.3 + i * 0.1, o.x1 + 0.03 + i * 0.03, o.y1 - 0.2 + i * 0.1, R.warm0, R.warm0);
+    for (let i = 0; i < 3; i++) hold(pen, o.x0 - 0.03 - i * 0.03, o.y1 - 0.3 + i * 0.1, o.x1 + 0.03 + i * 0.03, o.y1 - 0.2 + i * 0.1, R.grip0, R.grip1, 0.04);
   },
 });
 
@@ -660,7 +660,7 @@ export function chimneyPot(pen: Pen, x: number, y: number, w: number, h: number)
   pen.shape(p, R.warm0, 1.2);
   pen.line([x - w * 0.42, y + h * 0.42, x + w * 0.42, y + h * 0.42]);
   pen.line([x - w * 0.41, y + h * 0.5, x + w * 0.41, y + h * 0.5]);
-  pen.shape(rrect(x - w * 0.52, y + h * 0.86, x + w * 0.52, y + h, 0.02), R.trim1, 1.2);
+  pen.shape(rrect(x - w * 0.52, y + h * 0.86, x + w * 0.52, y + h, 0.02), R.grip1, 1.2);
 }
 
 defKit({ id: 'chimney-pot', group: 'house', w: 1, h: 1, draw: (pen) => chimneyPot(pen, 0, 0.1, 0.36, 0.75) });
@@ -729,8 +729,8 @@ defKit({
         if (r > 0.005) rose(pen, o.x0 + u * w, o.y1 + 0.07 + ((i * 7) % 3) * 0.055, r, i % 3 === 1 ? R.bloom1 : R.bloom0, [i % 3 === 1 ? R.bloom1 : R.bloom0, R.snow0, 0.5], i, 0.9);
       }
     }
-    for (const x of [o.x0 + 0.2, o.x1 - 0.2]) bracket(pen, x, o.y0, 0.14, 0.24, x < (o.x0 + o.x1) / 2 ? 1 : -1, R.trim0, 1);
-    hold(pen, o.x0, o.y0, o.x1, o.y1, R.trim0, R.trim1, 0.05);
+    for (const x of [o.x0 + 0.2, o.x1 - 0.2]) bracket(pen, x, o.y0, 0.14, 0.24, x < (o.x0 + o.x1) / 2 ? 1 : -1, R.grip0, 1);
+    hold(pen, o.x0, o.y0, o.x1, o.y1, R.grip0, R.grip1, 0.05);
     engrave(pen, (o.x0 + o.x1) / 2, (o.y0 + o.y1) / 2 - 0.02, 0.08, 0.9);
     pen.fill(rect(o.x0 + 0.06, o.y1 - 0.005, o.x1 - 0.06, o.y1 + 0.035), R.warm1);
   },

@@ -68,6 +68,7 @@ varying vec2 vW;
 vec3 tone(float r, float lit) {
   int i = int(r + 0.5);
   if (lit > 0.5 && i >= ${ROLE.leaf0} && i <= ${ROLE.leaf3}) i += ${ROLE.lit0 - ROLE.leaf0};
+  if (lit > 0.5 && i >= ${ROLE.vivid0} && i <= ${ROLE.vivid1}) i += ${ROLE.lit2 - ROLE.vivid0};
   return uPal[i];
 }
 void main() {
@@ -94,7 +95,11 @@ void main() {
         lit = max(lit, step(distance(wp, l.xy), l.z) * l.w);
       }
     }
-    if (flags > 1.5) {
+    if (flags > 3.5) {
+      // flowers open wider as the vine or its lantern comes by
+      float near = min(length(wp - uTip), length(wp - uLights[0].xy) * 1.15);
+      rel *= 1.0 + 0.32 * (1.0 - smoothstep(0.3, 2.1, near));
+    } else if (flags > 1.5) {
       vec2 d = wp - uTip;
       float dl = length(d) + 0.0001;
       pv += d / dl * 0.55 * (1.0 - smoothstep(0.15, 1.25, dl));
@@ -687,7 +692,8 @@ export class Stage {
     cam.updateProjectionMatrix();
     const px = (STAGE_W * zoom) / (this.width * this.pixelRatio);
     this.shared.uPx.value = px;
-    this.shared.uLine.value = Math.max((STAGE_W * zoom * LINE_FRAC) / 2, px * 0.6);
+    // the last picture is seen from far off: a line that kept its full share would drown the flowers
+    this.shared.uLine.value = Math.max((STAGE_W * Math.pow(zoom, 0.45) * LINE_FRAC) / 2, px * 0.5);
     this.shared.uTime.value = this.time;
     const haze = roleColor(this.pal, ROLE.sky2);
     for (const l of this.layers.values()) {

@@ -14,9 +14,12 @@ import { contactGlow, ember, sparkle } from '../art/kit/light.ts';
 import { birdMark } from '../art/kit/life.ts';
 import { cloud, lightColumns, moon, neighbour, skyline, spire, streaks } from '../art/kit/sky.ts';
 import { insulator, ironPost, lanternHead, roadSign, twinHead } from '../art/kit/street.ts';
+import { moss } from '../art/kit/moss.ts';
 import { root } from '../art/kit/under.ts';
 import type { Level, Piece, Shape } from '../sim/types.ts';
+import { holdEdges } from './edges.ts';
 import { G } from './house.ts';
+import { plantBehind, plantFront } from './plant.ts';
 
 /** Clusters of drawing per layer, in painter's order. Each cluster is culled on its own. */
 export class Dressing {
@@ -88,18 +91,18 @@ export function drawPiece(pen: Pen, p: Piece): void {
       // the side roots hang below and above without pretending to hold anything
       for (let i = 0; i < 4; i++) {
         const x = a + (z - a) * (0.24 + i * 0.2);
-        pen.line(scroll(x, y - 0.14, -Math.PI / 2 + dir * (0.3 - i * 0.1), 0.34 + (i % 2) * 0.14, i % 2 ? 1 : -1, 1.2), false, 1.1, softInk(R.trim0, 0.45));
+        pen.line(scroll(x, y - 0.14, -Math.PI / 2 + dir * (0.3 - i * 0.1), 0.34 + (i % 2) * 0.14, i % 2 ? 1 : -1, 1.2), false, 1.1, softInk(R.grip0, 0.45));
       }
       const pts = smooth(path, false, 6);
       const body = ribbon(pts, (u) => (b.y1 - b.y0) * (1.06 - 0.1 * u));
-      pen.fill(body, R.trim0);
-      for (const f of [0.2, 0.02, -0.14]) pen.line(pts.map((v, i) => (i % 2 ? v + f * (0.7 + 0.3 * Math.sin(i)) : v)).slice(4, -8), false, 0.8, softInk(R.trim0, 0.4));
-      pen.fill(ribbon(pts.map((v, i) => (i % 2 ? v + (b.y1 - b.y0) * 0.43 : v)), 0.055), R.trim1);
+      pen.fill(body, R.grip0);
+      for (const f of [0.2, 0.02, -0.14]) pen.line(pts.map((v, i) => (i % 2 ? v + f * (0.7 + 0.3 * Math.sin(i)) : v)).slice(4, -8), false, 0.8, softInk(R.grip0, 0.4));
+      pen.fill(ribbon(pts.map((v, i) => (i % 2 ? v + (b.y1 - b.y0) * 0.43 : v)), 0.055), R.grip1);
       pen.line(body, true, 1.25);
       // the end winds up into a boss
       const ex = z + dir * 0.02;
       const boss = circle(ex, y + 0.015, (b.y1 - b.y0) * 0.53, 24);
-      pen.fill(boss, R.trim0).line(boss, true, 1.25);
+      pen.fill(boss, R.grip0).line(boss, true, 1.25);
       pen.line(scroll(ex - dir * 0.15, y - 0.08, dir > 0 ? 0.5 : Math.PI - 0.5, 0.3, dir, 1.35), false, 1.1);
       return;
     }
@@ -108,9 +111,9 @@ export function drawPiece(pen: Pen, p: Piece): void {
     case 'step': {
       const i = (p.art?.i as number) ?? 0;
       const last = i === G.steps - 1;
-      pen.fill(rect(b.x0, b.y0, b.x1, b.y1), R.trim0);
-      for (const t of [0.24, 0.42, 0.6]) pen.line([b.x0 + 0.03, b.y0 + (b.y1 - b.y0) * t, last ? b.x1 - 0.03 : Math.min(b.x1, b.x0 + 0.4), b.y0 + (b.y1 - b.y0) * t], false, 0.8, softInk(R.trim0, 0.3));
-      pen.fill(rect(b.x0 - 0.05, b.y1 - 0.075, b.x1 + (last ? 0.05 : 0), b.y1), R.trim1);
+      pen.fill(rect(b.x0, b.y0, b.x1, b.y1), R.grip0);
+      for (const t of [0.24, 0.42, 0.6]) pen.line([b.x0 + 0.03, b.y0 + (b.y1 - b.y0) * t, last ? b.x1 - 0.03 : Math.min(b.x1, b.x0 + 0.4), b.y0 + (b.y1 - b.y0) * t], false, 0.8, softInk(R.grip0, 0.3));
+      pen.fill(rect(b.x0 - 0.05, b.y1 - 0.075, b.x1 + (last ? 0.05 : 0), b.y1), R.grip1);
       pen.line([b.x0, b.y0, b.x0, b.y1 - 0.075], false, 1.25);
       pen.line([b.x1, b.y1 - 0.075, b.x0 - 0.05, b.y1 - 0.075, b.x0 - 0.05, b.y1, b.x1 + (last ? 0.05 : 0), b.y1], false, 1.25);
       if (last) pen.line([b.x0, b.y0, b.x1, b.y0, b.x1, b.y1], false, 1.25);
@@ -124,11 +127,11 @@ export function drawPiece(pen: Pen, p: Piece): void {
       return;
     case 'door-hood': {
       const h = b.y1 - b.y0;
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.08);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.08);
       pen.line([b.x0, b.y1 - 0.16, b.x1, b.y1 - 0.16]);
       pen.line([b.x0, b.y0 + 0.12, b.x1, b.y0 + 0.12]);
       const n = 17;
-      for (let i = 0; i < n; i++) pen.shape(rect(b.x0 + 0.05 + (i / n) * (w - 0.08), b.y1 - 0.27, b.x0 + 0.05 + ((i + 0.55) / n) * (w - 0.08), b.y1 - 0.17), R.trim1, 0.9);
+      for (let i = 0; i < n; i++) pen.shape(rect(b.x0 + 0.05 + (i / n) * (w - 0.08), b.y1 - 0.27, b.x0 + 0.05 + ((i + 0.55) / n) * (w - 0.08), b.y1 - 0.17), R.grip1, 0.9);
       for (const f of [0.18, 0.5, 0.82]) engrave(pen, b.x0 + w * f, b.y0 + h * 0.38, 0.13, 0.95);
       return;
     }
@@ -136,23 +139,23 @@ export function drawPiece(pen: Pen, p: Piece): void {
       if (s0.t === 'poly') kit(pen, 'glass-roof', 0, 0, { pts: s0.pts });
       return;
     case 'hood': {
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.07);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.07);
       pen.line([b.x0 + 0.04, b.y0 + 0.09, b.x1 - 0.04, b.y0 + 0.09]);
       const n = Math.round(w / 0.17);
-      for (let i = 0; i < n; i++) pen.line([b.x0 + ((i + 0.5) / n) * w, b.y0 + 0.1, b.x0 + ((i + 0.5) / n) * w, b.y1 - 0.08], false, 0.8, softInk(R.trim0, 0.3));
+      for (let i = 0; i < n; i++) pen.line([b.x0 + ((i + 0.5) / n) * w, b.y0 + 0.1, b.x0 + ((i + 0.5) / n) * w, b.y1 - 0.08], false, 0.8, softInk(R.grip0, 0.3));
       return;
     }
     case 'sill':
-      for (const x of [b.x0 + 0.2, b.x1 - 0.2]) bracket(pen, x, b.y0 + 0.01, 0.13, 0.28, x < cx ? 1 : -1, R.trim0, 1);
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.06);
+      for (const x of [b.x0 + 0.2, b.x1 - 0.2]) bracket(pen, x, b.y0 + 0.01, 0.13, 0.28, x < cx ? 1 : -1, R.grip0, 1);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.06);
       return;
     case 'surround': {
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim0);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip0);
       const n = Math.round((b.y1 - b.y0) / 0.36);
       for (let i = 0; i < n; i++) {
         const y = b.y0 + (i / n) * (b.y1 - b.y0);
         pen.line([b.x0, y, b.x1, y]);
-        if (i % 2 === 0) pen.fill(rect(b.x1 - 0.06, y + 0.035, b.x1 - 0.015, y + (b.y1 - b.y0) / n - 0.035), R.trim1);
+        if (i % 2 === 0) pen.fill(rect(b.x1 - 0.06, y + 0.035, b.x1 - 0.015, y + (b.y1 - b.y0) / n - 0.035), R.grip1);
       }
       return;
     }
@@ -166,12 +169,12 @@ export function drawPiece(pen: Pen, p: Piece): void {
       kit(pen, 'downpipe', 0, 0, b);
       return;
     case 'pipe-jog':
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.06);
-      for (const x of [b.x0 - 0.03, b.x0 + 0.62, b.x1 - 0.16]) pen.shape(rect(x, b.y0 - 0.035, x + 0.11, b.y1 + 0.035), R.trim1);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.06);
+      for (const x of [b.x0 - 0.03, b.x0 + 0.62, b.x1 - 0.16]) pen.shape(rect(x, b.y0 - 0.035, x + 0.11, b.y1 + 0.035), R.grip1);
       return;
     case 'gutter':
       for (const x of [b.x0 + 0.16, b.x1 - 0.16]) pen.line(scroll(x, b.y0, -Math.PI / 2, 0.28, x < cx ? 1 : -1, 1.2), false, 1.3);
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.05);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.05);
       return;
     case 'hanging-sign':
       return;
@@ -182,16 +185,16 @@ export function drawPiece(pen: Pen, p: Piece): void {
       kit(pen, 'fire-escape', 0, 0, { ...b, rail: 0.8 });
       return;
     case 'pole':
-      pen.fill(rect(b.x0, b.y0, b.x1, b.y1), R.warm1);
-      pen.fill(rect(b.x1 - 0.06, b.y0, b.x1 - 0.015, b.y1), R.warm0);
+      pen.fill(rect(b.x0, b.y0, b.x1, b.y1), R.grip2);
+      pen.fill(rect(b.x1 - 0.07, b.y0, b.x1 - 0.015, b.y1), R.grip1);
       pen.line(rect(b.x0, b.y0, b.x1, b.y1), true, 1.25);
       return;
     case 'pole-arm':
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.warm0, R.trim1, 0.05);
+      hold(pen, b.x0, b.y0, b.x1, b.y1);
       for (const x of [b.x1 - 0.5, b.x1 - 0.18]) insulator(pen, x, b.y1, 1);
       return;
     case 'trunk':
-      braid(pen, cx, b.y0, b.y1, w * 0.98, [R.trim0, R.warm0, R.trim1, R.warm1, R.trim0], 3.4);
+      braid(pen, cx, b.y0, b.y1, w * 0.98, [R.grip0, R.grip2, R.grip1, R.grip2, R.grip0], 3.4);
       return;
     case 'branch': {
       const y = (b.y0 + b.y1) / 2;
@@ -199,7 +202,7 @@ export function drawPiece(pen: Pen, p: Piece): void {
       const path: number[] = [];
       const n = 6;
       for (let i = 0; i <= n; i++) path.push(b.x1 + 0.4 - ((b.x1 + 0.4 - b.x0) * i) / n, y + Math.sin(i * 2.1 + b.y0) * 0.03);
-      limb(pen, path, h * 1.12, h * 0.8, R.trim0, Math.round(b.y0));
+      limb(pen, path, h * 1.12, h * 0.8, R.grip0, Math.round(b.y0));
       pen.line(scroll(b.x0 + 0.1, y, Math.PI, 0.32, 1, 1.2), false, 1.4);
       return;
     }
@@ -217,7 +220,7 @@ export function drawPiece(pen: Pen, p: Piece): void {
     case 'slate-hip': {
       if (s0.t !== 'poly') return;
       const q = s0.pts;
-      pen.fill(q, R.trim0);
+      pen.fill(q, R.grip0);
       const n = 15;
       for (let i = 0; i < n; i++) {
         const t = i / n;
@@ -225,14 +228,17 @@ export function drawPiece(pen: Pen, p: Piece): void {
         const xb = q[2] + (q[4] - q[2]) * t;
         const y = q[1] + (q[5] - q[1]) * t;
         const a = arc((xa + xb) / 2, y + 0.14, (xb - xa) / 2, Math.PI, Math.PI * 2, 8, 0.14);
-        if (i % 2) pen.fill([xa, y + 0.3, ...a, xb, y + 0.3], R.trim1);
+        // slates of one stone, each with a lit lip: stripes would say that it bounces
+        if (i % 2) pen.fill([xa, y + 0.3, ...a, xb, y + 0.3], [R.grip0, R.grip2, 0.3]);
+        const lip = arc((xa + xb) / 2, y + 0.19, (xb - xa) / 2, Math.PI * 1.08, Math.PI * 1.92, 8, 0.14);
+        pen.line(lip, false, 2.2, R.grip1);
         pen.line(a, false, 1);
       }
       pen.line(q, true, 1.25);
       return;
     }
     case 'roof-deck':
-      hold(pen, b.x0, b.y0, b.x1, b.y1, R.trim0, R.trim1, 0.06);
+      hold(pen, b.x0, b.y0, b.x1, b.y1, R.grip0, R.grip1, 0.06);
       for (let x = b.x0 + 0.3; x < b.x1; x += 0.4) pen.line([x, b.y0, x, b.y1 - 0.06], false, 0.8);
       return;
     case 'water-tower':
@@ -254,7 +260,7 @@ export function drawPiece(pen: Pen, p: Piece): void {
       return; // live: it is empty until the end
     default:
       for (const s of p.shapes) {
-        const tone = p.tag === 'grip' ? R.trim0 : p.tag === 'slip' ? R.metal0 : R.red;
+        const tone = p.tag === 'grip' ? R.grip0 : p.tag === 'slip' ? R.metal0 : R.red;
         if (s.t === 'box') {
           const q = rect(s.x - s.w / 2, s.y - s.h / 2, s.x + s.w / 2, s.y + s.h / 2);
           if (p.tag === 'slip') pen.grad(q, R.metal0, R.metal1, 0, s.y - s.h / 2, 0, s.y + s.h / 2);
@@ -281,8 +287,10 @@ export function dressHouse(level: Level, parallax: Record<string, number>): Dres
   roof(D);
   garden(D);
   canopy(D);
+  plantBehind(D);
   solids(D, level);
   frame(D);
+  plantFront(D);
   return D;
 }
 
@@ -473,7 +481,7 @@ function underground(D: Dressing): void {
   root(pen, [6.6, -8.7, 6.3, -10.4, 7.1, -11.6, 6.4, -13.2], 0.26, 0.08, R.wall3, 30, 3, 3);
   root(pen, [4.0, -8.7, 4.5, -10.1, 3.6, -11.2, 4.2, -12.6], 0.22, 0.07, R.wall3, 33, 3, 3);
   // fine roots hang in tresses: the same locks as the leaves above, upside down
-  const Rt: Tone[] = [R.soil1, R.wall1, R.wall2, R.wall3];
+  const Rt: Tone[] = [R.soil1, R.wall1, R.wall2, R.wall3, [R.wall3, R.petal0, 0.28]];
   const tress = (x: number, y: number, w: number, h: number, seed: number, size: number, tones: Tone[] = Rt) => {
     const p = D.on('facade');
     mass(p, x, y, w, h, { seed, size, tones, base: tones[0], aim: -Math.PI / 2, light: -0.9, sprigs: 0, sway: 0.12, curl: 1.0, shade: 0.3 });
@@ -530,8 +538,6 @@ function underground(D: Dressing): void {
   pen.pop();
   // light that lives down here
   pen = D.on('facade');
-  kit(pen, 'mushrooms', Rr - 0.62, G.floor, {}, 0.62);
-  kit(pen, 'mushrooms', L + 0.42, G.baffle1.y1, {}, 0.42);
   for (let i = 0; i < 26; i++) ember(pen, L + 0.3 + rnd() * (Rr - L - 0.6), G.floor + 0.4 + rnd() * 7.8, 0.016 + rnd() * 0.022, i % 4 ? R.lit2 : R.third, 0.5);
   // stones and packed earth line the burrow. Their faces are exactly where the walls are: a
   // continuous lit edge with a full line says this holds.
@@ -549,7 +555,7 @@ function underground(D: Dressing): void {
       y += h;
       i++;
     }
-    pen.fill(rect(Math.min(x, x + d * 0.05), y0, Math.max(x, x + d * 0.05), y1), R.trim1);
+    pen.fill(rect(Math.min(x, x + d * 0.05), y0, Math.max(x, x + d * 0.05), y1), R.grip1);
     pen.line([x, y0, x, y1], false, 1.35);
   };
   wall(L, G.floor, -0.3, -1);
@@ -568,7 +574,7 @@ function underground(D: Dressing): void {
       x += w;
       i++;
     }
-    pen.fill(rect(x0, Math.min(y, y - d * 0.05), x1, Math.max(y, y - d * 0.05)), R.trim1);
+    pen.fill(rect(x0, Math.min(y, y - d * 0.05), x1, Math.max(y, y - d * 0.05)), R.grip1);
     pen.line([x0, y, x1, y], false, 1.35);
   };
   floor(L, Rr, G.floor, 1);
@@ -586,16 +592,16 @@ function street(D: Dressing): void {
     [4.78, 9.8, 0],
     [9.8, 34, 1],
   ]) {
-    pen.fill(rect(x0, -0.3, x1, 0), R.trim0);
+    pen.fill(rect(x0, -0.3, x1, 0), R.grip2);
     if (wet) pen.grad(rect(x0, -0.1, x1, 0), R.metal0, R.metal1, 0, -0.1, 0, 0);
     else {
-      pen.fill(rect(x0, -0.07, x1, 0), R.trim1);
+      pen.fill(rect(x0, -0.07, x1, 0), R.grip1);
       pen.line([x0, 0, x1, 0], false, 1.25);
     }
     let x = Math.ceil(x0 / 0.93) * 0.93;
     while (x < x1 - 0.1) {
       pen.line([x, wet ? -0.1 : 0, x + 0.03, -0.3], false, 1);
-      pen.line([x + 0.3, -0.17, x + 0.62, -0.19], false, 0.8, softInk(R.trim0, 0.4));
+      pen.line([x + 0.3, -0.17, x + 0.62, -0.19], false, 0.8, softInk(R.grip2, 0.4));
       x += 0.93;
     }
     pen.line([x0, -0.3, x1, -0.3], false, 1.25);
@@ -742,29 +748,13 @@ function house(D: Dressing): void {
     [G.jog.x0, G.jog.x1, G.jog.y0, 0.14],
   ]) castShadow(pen, a, b, y, d);
 
-  // ------- ivy on the corners, and flower boxes
+  // ------- ivy on the corners
   pen = D.on('facade');
-  const I: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3];
+  const I: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3, R.vivid1];
   ivy(D.on('facade'), [2.05, 0.1, 2.25, 2.2, 2.02, 4.2, 2.3, 6.2], 0.62, { seed: 3, tones: I, sway: 0.25, lit: true });
   ivy(D.on('facade'), [2.2, 8.4, 2.12, 10.6, 2.35, 12.6, 2.1, 14.8, 2.4, 17.2], 0.6, { seed: 4, tones: I, sway: 0.25, lit: true });
   ivy(D.on('facade'), [9.9, 0.1, 9.78, 1.8, 9.92, 4.4, 9.7, 6.6, 9.9, 8.8], 0.62, { seed: 5, tones: I, sway: 0.25, lit: true });
   ivy(D.on('facade'), [9.86, 13.6, 9.72, 15.4, 9.9, 17.6, 9.6, 19.4], 0.5, { seed: 6, tones: I, sway: 0.25, lit: true });
-  ivy(D.on('facade'), [9.7, 19.3, 8.2, 19.5, 6.8, 19.35, 5.6, 19.55], 0.42, { seed: 7, tones: I, sway: 0.25, lit: true });
-  for (const [x, y, w, s] of [
-    [5.62, 2.42, 1.2, 31],
-    [8.75, 6.88, 1.15, 33],
-    [9.2, 10.9, 0.95, 35],
-  ]) {
-    pen = D.on('facade');
-    pen.ink = WALL_INK;
-    puff(pen, x, y + 0.16, w * 0.55, 0.32, { seed: s, lock: 0.24, sprigs: 0.8, sway: 0.4, lit: true, tones: I });
-    strands(pen, x - w * 0.42, x + w * 0.42, y - 0.02, 0.5, s, R.leaf2);
-    for (let i = 0; i < 4; i++) {
-      const a = x + (i - 1.5) * w * 0.24;
-      pen.fill(circle(a, y + 0.24 + (i % 2) * 0.1, 0.055, 9), R.third).line(circle(a, y + 0.24 + (i % 2) * 0.1, 0.055, 9), true, 0.9);
-    }
-    pen.shape(rect(x - w / 2, y - 0.16, x + w / 2, y + 0.03), R.wall3);
-  }
 }
 
 function roof(D: Dressing): void {
@@ -831,7 +821,7 @@ function garden(D: Dressing): void {
   pen = D.on('back');
   hedge(pen, 10.3, 12.6, -0.05, 1.15, 5, { lit: true });
   pen = D.on('last');
-  hedge(pen, 12.4, 19.8, -0.05, 1.15, 15, { lit: true });
+  hedge(pen, 12.4, 19.8, -0.05, 1.15, 15, { lit: true, lock: 0.58, hairs: 2 });
   kit(pen, 'lamp-globe', 16.2, 0, { h: 3.2 });
   kit(pen, 'birdhouse', 14.6, 0, { h: 2.1 });
   // two street trees that only the last picture sees whole
@@ -840,12 +830,12 @@ function garden(D: Dressing): void {
     limb(p, [x, -0.1, x + 0.12, h * 0.4, x - 0.06, h * 0.75], 0.46, 0.26, R.trim0, seed);
     limb(p, [x, h * 0.55, x - 0.7, h * 0.8, x - 1.1, h], 0.22, 0.1, R.trim0, seed + 1);
     limb(p, [x, h * 0.5, x + 0.8, h * 0.76, x + 1.2, h * 0.95], 0.2, 0.1, R.trim0, seed + 2);
-    mass(p, x, h + w * 0.18, w, w * 0.86, { seed, size: 1.25, sprigs: 0.45, lit: true, sway: 0.2 });
+    mass(p, x, h + w * 0.18, w, w * 0.86, { seed, size: 1.7, hairs: 2, sprigs: 0.45, lit: true, sway: 0.2 });
   };
   tree(-2.7, 4.4, 5.2, 61);
   tree(15.6, 4.2, 5.0, 63);
   pen = D.on('last');
-  hedge(pen, -7.4, 1.0, -0.05, 1.05, 6, { lit: true });
+  hedge(pen, -7.4, 1.0, -0.05, 1.05, 6, { lit: true, lock: 0.58, hairs: 2 });
 }
 
 // ---------------------------------------------------------------- the tree
@@ -855,7 +845,7 @@ function canopy(D: Dressing): void {
   let pen = D.on('back');
   braid(pen, (G.trunk.x0 + G.trunk.x1) / 2, 0, 16.4, 0.9, [R.trim0, R.warm1, R.warm0, R.warm1, R.trim0], 4);
   const Dk: Tone[] = [R.leaf0, R.leaf0, R.leaf1, R.leaf2];
-  const Md: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3];
+  const Md: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3, R.vivid1];
   pen = D.on('back');
   limb(pen, [22.9, 20.4, 22.0, 22.0, 20.2, 22.9, 18.2, 23.2], 0.42, 0.14, R.trim0, 4);
   limb(pen, [22.9, 20.8, 24.0, 22.4, 25.6, 23.2], 0.4, 0.14, R.trim0, 5);
@@ -891,6 +881,17 @@ function solids(D: Dressing, level: Level): void {
     if (++n % 9 === 0) pen = D.on('play');
     drawPiece(pen, p);
   }
+  // moss marks every face that will carry the vine
+  holdEdges(level).forEach((e, i) => {
+    if (i % 12 === 0) pen = D.on('play');
+    // the box under the old woman's window is drawn, moss and all, by the scene
+    if (e.kit === 'window-box') return;
+    const ground = e.kit === 'pavement' || e.kit === 'soil';
+    // nobody climbs outside the house front, so the far pavement stays bare
+    if (e.kit === 'pavement' && e.bx < 1 && e.ax < 1) return;
+    const top = e.ny > 0.5;
+    moss(pen, e.ax, e.ay, e.bx, e.by, e.nx, e.ny, { seed: i + 3, cover: (top ? 0.72 : e.ny < -0.5 ? 0.34 : 0.5) * (ground ? 0.8 : 1), size: top ? 1.05 : 0.85, sprout: top ? 0.5 : 0.25 });
+  });
   // lights that belong to the play layer
   pen = D.on('play');
   pen.fill([G.pole.x - 0.05, G.pole.armY1, G.pole.x + 0.05, G.pole.armY1, G.pole.x + 0.035, G.pole.top + 0.05, G.pole.x - 0.035, G.pole.top + 0.05], [R.warm1, R.ink, 0.3]);
@@ -919,8 +920,8 @@ function frame(D: Dressing): void {
     f(p);
     p.pop();
   };
-  const T: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3];
-  const Dk: Tone[] = [R.fg, R.leaf0, R.leaf1, R.leaf2];
+  const T: Tone[] = [R.leaf0, R.leaf1, R.leaf2, R.leaf3, R.vivid1];
+  const Dk: Tone[] = [R.leaf0, R.leaf1, R.leaf1, R.leaf2, R.leaf3];
   const crown = (x: number, y: number, cx: number, cy: number, w: number, h: number, seed: number, size: number, tones: Tone[] = T) =>
     near(x, y, cx, cy, (p) => {
       strands(p, -w * 0.32, w * 0.3, -h * 0.22, 1.5, seed, tones[2]);
@@ -956,7 +957,7 @@ function frame(D: Dressing): void {
     blades(p, 0.9, -0.4, 1.6, 9, 1.8, 1.9, R.leaf1, 6);
   });
   // under the pavement: heavy roots hang into the top corners
-  const Ft: Tone[] = [R.fg, R.soil1, R.wall0, R.wall1];
+  const Ft: Tone[] = [R.fg, R.wall0, R.wall1, R.wall2];
   near(-0.5, 0.2, 5.6, -7.4, (p) => {
     root(p, [0, 0.8, 0.5, -1.0, 0.1, -2.6, 1.0, -4.2, 0.7, -5.4], 0.8, 0.2, R.wall0, 51, 5, 6);
     mass(p, 0.2, -0.6, 3.6, 3.4, { seed: 161, size: 1.1, tones: Ft, base: R.fg, aim: -Math.PI / 2, light: -0.8, sprigs: 0, sway: 0.2, curl: 1 });
@@ -969,13 +970,11 @@ function frame(D: Dressing): void {
   // blurred leaves at the bottom corners, one pair for every height the camera rests at
   const pair = (cx: number, cy: number, seed: number) => {
     for (const d of [-1, 1]) {
-      const c = D.at('blur', cx + d * 5.5, cy - 7.35, cx, cy);
+      const c = D.at('blur', cx + d * 5.5, cy - 8.25, cx, cy);
       D.blur.push({ x: c[0], y: c[1], kind: (seed + (d > 0 ? 1 : 0)) % 4, flip: d, scale: 1 + (seed % 3) * 0.12, cx, cy });
     }
   };
   for (const [cx, cy] of [
-    [5.6, -9.2],
-    [5.6, -6.9],
     [6, 6],
     [6, 10.6],
     [6, 15],

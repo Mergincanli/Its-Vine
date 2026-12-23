@@ -16,9 +16,14 @@ import { log } from '../log.ts';
 import type { Mode } from '../mode.ts';
 import { drawInsects, drawLadybird, drawLantern, drawProps, drawVine, drawWeather, Trail, type WeatherKind } from '../render/actors.ts';
 import { STAGE_H, STAGE_W, Stage, type DynMesh, type LayerSpec } from '../render/stage.ts';
+import { moss } from '../art/kit/moss.ts';
+import { holdEdges, movingEdges } from '../level/edges.ts';
+import { Guide } from '../render/guide.ts';
 import { CameraRig } from '../sim/camera.ts';
 import { CREDIT, DEFAULT_CONFIG, DT, type VineConfig } from '../sim/config.ts';
 import { loadPhysics } from '../sim/physics.ts';
+import { outside, veil } from '../level/veil.ts';
+import { Progress } from '../sim/progress.ts';
 import { quant, unpackInputs, type Replay } from '../sim/replay.ts';
 import { Sim, type Seg } from '../sim/sim.ts';
 import type { Input, Level } from '../sim/types.ts';
@@ -29,6 +34,7 @@ const LAYERS: LayerSpec[] = [
   { name: 'far', parallax: 0.22 },
   { name: 'neighbours', parallax: 0.5, haze: 0.08, lineFade: 0.3 },
   { name: 'facade', parallax: 1, step: 0.8 },
+  { name: 'sun', parallax: 1, step: 0.8 },
   { name: 'last', parallax: 1 },
   { name: 'back', parallax: 1, step: 0.3 },
   { name: 'play', parallax: 1, step: 0.5 },
@@ -37,6 +43,8 @@ const LAYERS: LayerSpec[] = [
   { name: 'nearRight', parallax: 1.12, front: true },
   { name: 'nearTree', parallax: 1.12, front: true },
   { name: 'blur', parallax: 1.6, front: true },
+  // the lantern is the player's hand: nothing may ever hide it, not the wet street, not a leaf
+  { name: 'light', parallax: 1, front: true },
   { name: 'card', parallax: 0, front: true },
 ];
 
@@ -117,12 +125,15 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   const parallax: Record<string, number> = {};
   for (const l of LAYERS) parallax[l.name] = l.parallax;
   let titleMeshes: Mesh[] = [];
+  /** Sunflowers that come up behind the ridge in the last beat. */
+  let sunMeshes: Mesh[] = [];
   /** Foreground cards, each belonging to one resting height of the camera. */
-  const blurs: { mat: ShaderMaterial; mesh: Mesh; cx: number; cy: number }[] = [];
+  const blurs: { mat: ShaderMaterial; mesh: Mesh; x: number; cx: number; cy: number }[] = [];
   if (!sandbox) {
     const d = dressHouse(level, parallax);
     for (const name of Object.keys(d.layers)) {
-      stage.addClusters(name, d.layers[name]);
+      const made = stage.addClusters(name, d.layers[name]);
+      if (name === 'sun') sunMeshes = made;
       for (const pen of d.layers[name]) {
         if (!pen.texts.length) continue;
         const meshes = stage.addTexts(name, pen.texts, 40);
@@ -136,7 +147,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       tex.minFilter = LinearFilter;
       tex.generateMipmaps = false;
       return new ShaderMaterial({
-        uniforms: { uPal: stage.shared.uPal, map: { value: tex }, uTone: { value: new Vector3(R.fg, R.leaf1, 0.62) }, uFade: { value: 1 } },
+        uniforms: { uPal: stage.shared.uPal, map: { value: tex }, uTone: { value: new Vector3(R.leaf0, R.leaf1, 0.8) }, uFade: { value: 1 } },
         vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
         fragmentShader: `uniform vec3 uPal[${ROLE_COUNT}]; uniform sampler2D map; uniform vec3 uTone; uniform float uFade; varying vec2 vUv;
           void main() { vec4 t = texture2D(map, vUv); float a = t.a * uFade; vec3 c = mix(uPal[int(uTone.x + 0.5)], uPal[int(uTone.y + 0.5)], t.a > 0.01 ? clamp(t.r / t.a, 0.0, 1.0) * uTone.z : 0.0); gl_FragColor = vec4(c * a, a); }`,
@@ -157,7 +168,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       mat.uniforms.uPal = stage.shared.uPal;
       mat.uniforms.map.value = cards[b.kind].uniforms.map.value;
       const mesh = new Mesh(quad, mat);
-      blurs.push({ mat, mesh, cx: b.cx, cy: b.cy });
+      blurs.push({ mat, mesh, x: b.x, cx: b.cx, cy: b.cy });
       mesh.position.set(b.x, b.y + 1.4, 0);
       mesh.scale.set(-b.flip * b.scale, b.scale, 1);
       mesh.renderOrder = blur.order;
@@ -174,7 +185,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   const dProps = stage.addDynamic('vine', 20);
   const dVine = stage.addDynamic('vine', 30);
   const dBugs = stage.addDynamic('vine', 40);
-  const dLantern = stage.addDynamic('vine', 60);
+  const dLantern = stage.addDynamic('light');
   const dActors = stage.addDynamic('facade', 50);
   const dCard = stage.addDynamic('card', 10);
   const dWeather: DynMesh = stage.addOverlay(0);
@@ -196,6 +207,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   const waterFade = new Map<string, number>();
   let trailCount = -1;
   const trail = new Trail();
+  const prog = new Progress(sim.beat);
+  const guide = new Guide();
+  const edges = holdEdges(level);
   let acc = 0;
   /** Where the camera stood when the finale began. */
   const from = { x: 6, y: 22 };
@@ -208,6 +222,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   let fpsT = 0;
   const pointer = { u: 0.5, v: 0.4, left: false, right: false };
   const cam = { x: 6, y: sim.checkpoint.y + 2, vx: 0, vy: 0, zoom: 1 };
+  /** 1 while the way on leads off the right of the house: the leaves there draw aside to show the wire. */
+  let open = outside(sim) ? 1 : 0;
   // The camera steps with the sim, so the frame (and what the lantern can reach) is deterministic.
   const rig = new CameraRig(sandbox);
   let replay: Input[] | null = null;
@@ -226,6 +242,15 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     replay = unpackInputs(data.data);
   }
 
+  // strings are worked out between frames, long before anyone needs them
+  if (!sandbox) {
+    if (phase === 'play') synth.music.play(sim.beat);
+    const work = (): void => {
+      if (synth.music.prepare()) setTimeout(work, 50);
+    };
+    if (!mode.mute) setTimeout(work, 300);
+  }
+
   function restart(beat?: number): void {
     sim.free();
     sim = new Sim(Rp, level, cfg, { beat });
@@ -235,6 +260,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     waterFade.clear();
     trailCount = -1;
     trail.reset();
+    prog.reset(sim.beat);
+    guide.reset();
+    if (!sandbox) synth.music.play(sim.beat);
     replayAt = 0;
     keyPos = sim.beat;
     phase = 'play';
@@ -323,6 +351,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
   function endOpening(): void {
     phase = 'play';
+    synth.music.play(0);
     phaseT = 0;
     keyPos = 0;
     snapCamera();
@@ -350,11 +379,18 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     rig.step(sim, input.x, input.y);
     simTime += DT;
     lantern = { x: input.x, y: input.y };
+    if (!sandbox) {
+      prog.step(sim);
+      synth.music.conductor.progress(sim.beat, prog.within(sim.beat));
+      if (prog.gained) synth.music.reach(prog.at);
+    }
+    guide.step(sim, prog, DT);
+    open = clamp(open + (outside(sim) ? DT : -DT) * 1.2, 0, 1);
     for (const e of sim.events) {
       switch (e.t) {
         case 'grow':
           born.set(e.id, simTime);
-          synth.pluck(e.y);
+          synth.rustle();
           break;
         case 'rootlet':
           synth.tick();
@@ -365,6 +401,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           break;
         case 'blocked':
           synth.blocked();
+          break;
+        case 'turned':
+          synth.turned();
           break;
         case 'drink':
           drinkAt = simTime;
@@ -409,7 +448,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           phaseT = 0;
           from.x = cam.x;
           from.y = cam.y;
-          synth.bloom();
+          synth.music.conductor.finish();
           break;
         default:
           break;
@@ -477,6 +516,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       }
     } else weatherAmt = Math.min(1, weatherAmt + dt * 0.6);
     const wet = weatherKind === 'rain' || weatherKind === 'slant' ? weatherAmt : 0;
+    synth.music.update();
     synth.setWeather(wet * (cam.y > 0 ? 1 : 0.25), weatherKind === 'wind' ? weatherAmt : weatherKind === 'snow' ? weatherAmt * 0.4 : 0.08, stage.time);
     const want = sim.lantern.grow && !sim.nibbled ? 1 : 0;
     bright += (want - bright) * (1 - Math.exp(-dt * 10));
@@ -546,7 +586,15 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     });
     if (!sandbox && phase !== 'finale') {
       // the window box is empty until the end
-      kit(pp, 'window-box', 0, 0, { x0: G.box.x0, y0: G.box.y0, x1: G.box.x1, y1: G.box.y1, full: 0 });
+      const b = G.box;
+      kit(pp, 'window-box', 0, 0, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, full: 0 });
+      moss(pp, b.x1, b.y1, b.x0, b.y1, 0, 1, { seed: 5, cover: 0.9, sprout: 0.8 });
+      moss(pp, b.x0, b.y0, b.x1, b.y0, 0, -1, { seed: 6, cover: 0.6, size: 0.85, sprout: 0.3 });
+      moss(pp, b.x1, b.y0, b.x1, b.y1, 1, 0, { seed: 7, cover: 0.8, size: 0.85, sprout: 0.2 });
+    }
+    if (phase === 'play' && !sandbox) {
+      guide.drawHolds(pp, sim, [...edges, ...movingEdges(sim)], lx, ly, time);
+      guide.drawGlints(pp, level, cam.x, cam.y, time);
     }
     dProps.end();
 
@@ -577,7 +625,14 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     dBugs.end();
 
     const pl = dLantern.begin();
-    if (showLantern) drawLantern(pl, lx, ly, bright, sim.spare, time);
+    if (showLantern) {
+      if (!sandbox) guide.drawHint(pl, sim, prog, time);
+      guide.drawAim(pl, sim, lx, ly, time);
+      guide.drawBumps(pl, sim, time);
+      guide.drawGauge(pl, sim, lx, ly, time);
+      drawLantern(pl, lx, ly, bright, time);
+      if (!replay) guide.drawLesson(pl, sim, cam.x, cam.y, lx, ly, time);
+    }
     if (phase === 'opening') {
       const s = seedAt(phaseT);
       pl.push(s.x, s.y, Math.sin(phaseT * 2.4) * 0.6);
@@ -650,18 +705,21 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     cardGroup.scale.set(zoom, zoom, 1);
     // the near trees frame the climb; the last picture is framed by the street itself
     const out = phase === 'finale' ? 1 - smooth(1, 4, phaseT) : 1;
-    for (const [name, f] of [
-      ['near', 1],
-      ['nearRight', smooth(7.7, 6.4, cam.x)],
-      ['nearTree', smooth(13.5, 16, cam.x)],
-    ] as const) {
+    for (const [name, f] of veil(cam.x, open)) {
       const l = stage.layer(name);
       l.material.uniforms.uFade.value = f * out;
       l.group.visible = f * out > 0.01;
     }
     stage.layer('last').group.visible = phase === 'finale';
+    const up = phase === 'opening' ? 0 : smooth(8.15, 9, keyPos);
+    sunMeshes.forEach((m, i) => {
+      const u = smooth(i * 0.25, 0.75 + i * 0.25, up);
+      m.visible = u > 0.01;
+      m.scale.y = u;
+      m.position.y = G.deck.y * (1 - u);
+    });
     for (const b of blurs) {
-      const f = smooth(3.4, 1.4, Math.hypot(cam.x - b.cx, (cam.y - b.cy) * 1.25)) * out;
+      const f = smooth(3.4, 1.4, Math.hypot(cam.x - b.cx, (cam.y - b.cy) * 1.25)) * out * (b.x > b.cx && b.cx < 7 ? 1 - open : 1);
       b.mesh.visible = f > 0.01;
       b.mat.uniforms.uFade.value = f * 0.97;
     }
@@ -800,7 +858,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
 
   function frame(now: number): void {
     const gap = now - last;
-    const dt = paused ? 0 : Math.min(0.1, gap / 1000);
+    // the first frame can be stamped before loading ended: time must never run backwards
+    const dt = paused ? 0 : clamp(gap / 1000, 0, 0.1);
     last = now;
     if (!paused) {
       update(dt);
