@@ -3,7 +3,7 @@
 
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage, Sphere, Vector3 } from 'three';
 import { Earcut } from 'three/src/extras/Earcut.js';
-import { OP_GRAD, OP_LINE, OP_RADIAL, type Op } from '../art/pen.ts';
+import { OP_GRAD, OP_LINE, OP_RADIAL, OP_STRIP, type Op } from '../art/pen.ts';
 
 export class MeshBuilder {
   private pos = new Float32Array(4096 * 3);
@@ -66,7 +66,7 @@ export class MeshBuilder {
     this.icap = c;
   }
 
-  private vert(x: number, y: number, nx: number, ny: number, a: number, b: number, t: number, w: number, o: Op): number {
+  private vert(x: number, y: number, nx: number, ny: number, a: number, b: number, t: number, w: number, o: Op, alpha = o.alpha): number {
     const i = this.nv++;
     this.pos[i * 3] = x;
     this.pos[i * 3 + 1] = y;
@@ -81,15 +81,17 @@ export class MeshBuilder {
     this.piv[i * 2 + 1] = o.py;
     this.anim[i * 4] = Math.round(Math.min(1, o.sway) * 255);
     this.anim[i * 4 + 1] = Math.round(o.phase * 255) & 255;
-    this.anim[i * 4 + 2] = (o.lit ? 1 : 0) + (o.part ? 2 : 0);
-    this.anim[i * 4 + 3] = Math.round(o.alpha * 255);
+    this.anim[i * 4 + 2] = (o.lit ? 1 : 0) + 2 * o.part;
+    this.anim[i * 4 + 3] = Math.round(alpha * 255);
     return i;
   }
 
   add(ops: Op[]): this {
-    for (const o of ops) {
+    for (const op of ops) {
+      const o = this.dynamic ? op : slim(op);
       if (o.k === OP_LINE) this.line(o);
       else if (o.k === OP_RADIAL) this.radial(o);
+      else if (o.k === OP_STRIP) this.strip(o);
       else this.fill(o);
     }
     return this;
@@ -111,7 +113,7 @@ export class MeshBuilder {
         const x = p[i * 2];
         const y = p[i * 2 + 1];
         const t = Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / dd));
-        this.vert(x, y, 0, 0, o.a, o.b, Math.round(t * 255), 0, o);
+        this.vert(x, y, 0, 0, o.a, o.b, Math.round(t * 255), 0, o, o.alpha + (o.alpha2 - o.alpha) * t);
       }
     } else {
       for (let i = 0; i < n; i++) this.vert(p[i * 2], p[i * 2 + 1], 0, 0, o.a, o.b, t0, 0, o);
@@ -128,6 +130,27 @@ export class MeshBuilder {
     for (let i = 0; i < tri.length; i++) this.idx[this.ni++] = base + tri[i];
   }
 
+  /** A ribbon as quads between its two edges. */
+  private strip(o: Op): void {
+    const p = o.pts;
+    const n = p.length / 4;
+    this.growV(n * 2);
+    this.growI((n - 1) * 6);
+    const base = this.nv;
+    const t0 = Math.round(o.t * 255);
+    for (let i = 0; i < n * 2; i++) this.vert(p[i * 2], p[i * 2 + 1], 0, 0, o.a, o.b, t0, 0, o);
+    for (let i = 0; i < n - 1; i++) {
+      const l = base + i;
+      const r = base + n + i;
+      this.idx[this.ni++] = l;
+      this.idx[this.ni++] = r;
+      this.idx[this.ni++] = l + 1;
+      this.idx[this.ni++] = r;
+      this.idx[this.ni++] = r + 1;
+      this.idx[this.ni++] = l + 1;
+    }
+  }
+
   /** A fan from a centre vertex (role a) to the rim (role b). */
   private radial(o: Op): void {
     const p = o.pts;
@@ -137,7 +160,7 @@ export class MeshBuilder {
     this.growI(n * 3);
     const base = this.nv;
     this.vert(p[0], p[1], 0, 0, o.a, o.b, 0, 0, o);
-    for (let i = 1; i <= n; i++) this.vert(p[i * 2], p[i * 2 + 1], 0, 0, o.a, o.b, 255, 0, o);
+    for (let i = 1; i <= n; i++) this.vert(p[i * 2], p[i * 2 + 1], 0, 0, o.a, o.b, 255, 0, o, o.alpha2);
     for (let i = 0; i < n; i++) {
       this.idx[this.ni++] = base;
       this.idx[this.ni++] = base + 1 + i;
@@ -272,6 +295,49 @@ export class MeshBuilder {
     g.setDrawRange(0, this.ni);
     return g;
   }
+}
+
+/** Furthest a point may be from the line that replaces it, in units: a fifth of a pixel at 1080p. */
+const SLACK = 0.0028;
+
+/** Which points of one or two parallel paths are needed to stay within the slack. */
+function needed(paths: number[][], n: number): number[] {
+  const keep = [0];
+  let from = 0;
+  for (let i = 2; i < n; i++) {
+    let ok = i - from < 9;
+    for (const p of paths) {
+      if (!ok) break;
+      const ax = p[from * 2];
+      const ay = p[from * 2 + 1];
+      const dx = p[i * 2] - ax;
+      const dy = p[i * 2 + 1] - ay;
+      const len = Math.hypot(dx, dy);
+      for (let k = from + 1; k < i && ok; k++) {
+        const qx = p[k * 2] - ax;
+        const qy = p[k * 2 + 1] - ay;
+        const along = len > 1e-9 ? (qx * dx + qy * dy) / len : 0;
+        ok = along >= 0 && along <= len && Math.abs(qx * dy - qy * dx) <= SLACK * len;
+      }
+    }
+    if (!ok) {
+      keep.push(i - 1);
+      from = i - 1;
+    }
+  }
+  keep.push(n - 1);
+  return keep;
+}
+
+/** The same shape with the points nobody could see taken out. */
+function slim(o: Op): Op {
+  const half = o.k === OP_STRIP;
+  const n = o.pts.length / (half ? 4 : 2);
+  if (n < 5 || o.k === OP_RADIAL) return o;
+  const paths = half ? [o.pts.slice(0, n * 2), o.pts.slice(n * 2)] : [o.pts];
+  const keep = needed(paths, n);
+  if (keep.length === n || (!half && o.k !== OP_LINE && keep.length < 3)) return o;
+  return { ...o, pts: paths.flatMap((p) => keep.flatMap((i) => [p[i * 2], p[i * 2 + 1]])) };
 }
 
 /** Build a static geometry from a display list. */

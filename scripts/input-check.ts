@@ -12,11 +12,13 @@ await page.waitForFunction('window.__ready === true');
 const before = await page.evaluate('window.__game.sim.segs.length');
 await page.mouse.move(600, 700);
 await page.mouse.down({ button: 'left' });
-await page.waitForTimeout(2500);
+// wait for simulated time, not wall time: a software renderer can be very slow
+const ticks = (n: number) => page.waitForFunction(`window.__game.sim.tick >= ${n}`, undefined, { timeout: 60000 });
+await ticks(75);
 const mid = await page.evaluate('window.__game.sim.segs.length');
 await page.mouse.up({ button: 'left' });
 await page.mouse.down({ button: 'right' });
-await page.waitForTimeout(1500);
+await ticks(130);
 const after = await page.evaluate('window.__game.sim.segs.length');
 await page.mouse.up({ button: 'right' });
 console.log(`segments: start ${before}, after holding left ${mid}, after holding right ${after}`);

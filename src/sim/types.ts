@@ -141,7 +141,12 @@ export interface Input {
 
 export type SimEvent =
   | { t: 'grow'; x: number; y: number; id: number; len: number }
-  | { t: 'blocked' }
+  /** Growth is walled in; the tip is about to back out. */
+  | { t: 'blocked'; x: number; y: number }
+  /** A walled-in tip turned hard and found a way out. */
+  | { t: 'turned'; x: number; y: number }
+  /** Moths have eaten their fill and fly off. */
+  | { t: 'sated'; x: number; y: number }
   | { t: 'wither_tail'; x: number; y: number }
   | { t: 'wither_tip'; x: number; y: number }
   | { t: 'rootlet'; x: number; y: number; deep: boolean }

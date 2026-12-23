@@ -10,6 +10,9 @@ export const BEETLE_SPEED = 1.2;
 export const JAWS_SEC = 0.7;
 export const MOTH_RANGE = 5;
 export const NIBBLE_SEC = 0.4;
+/** Moths eat this many segments at a visit, then leave the vine alone for a while. */
+export const NIBBLE_FILL = 4;
+export const SATED_SEC = 5;
 /** Brightness: a lamp, the lantern at rest, the lantern while growing. */
 export const LIGHT_LAMP = 1.0;
 export const LIGHT_REST = 0.6;
@@ -67,6 +70,9 @@ export class Insects {
   birds: Bird[] = [];
   private rng: Rng;
   private nibbleTimer = 0;
+  private eaten = 0;
+  /** Seconds the moths have left before they are hungry again. */
+  sated = 0;
 
   constructor(sim: Sim) {
     this.sim = sim;
@@ -262,7 +268,8 @@ export class Insects {
       return;
     }
     const tp = sim.tipPoint();
-    const lanternLight = input.grow && !input.wither ? LIGHT_GROW : LIGHT_REST;
+    if (this.sated > 0) this.sated -= DT;
+    const lanternLight = input.grow && !input.wither && this.sated <= 0 ? LIGHT_GROW : LIGHT_REST;
     let landed = 0;
     for (const m of this.moths) {
       m.px = m.x;
@@ -318,6 +325,12 @@ export class Insects {
           sim.events.push({ t: 'nibble', x: t.x, y: t.y });
           sim.loseTip('nibble');
           sim.stats.nibbles++;
+        }
+        // Enough: even a sprout of the least length gets its turn, so nobody is held for ever.
+        if (++this.eaten >= NIBBLE_FILL || sim.segs.length <= sim.cfg.minLen) {
+          this.eaten = 0;
+          this.sated = SATED_SEC;
+          sim.events.push({ t: 'sated', x: tp.x, y: tp.y });
         }
       }
     } else {

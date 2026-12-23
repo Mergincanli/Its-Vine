@@ -1,48 +1,10 @@
 {
+  "galleryPieces": 110,
   "replayFinishesInBrowser": true,
-  "replayTicks": 6900,
-  "maxBodies": 80,
-  "maxDrawCalls": 39,
-  "pureBlackWhite": {
-    "beat0-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat1-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat2-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat3-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat4-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat5-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat6-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat7-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat8-2": {
-      "black": 0,
-      "white": 0
-    },
-    "beat9-2": {
-      "black": 0,
-      "white": 0
-    }
-  }
+  "max": {
+    "calls": 128,
+    "triangles": 736059,
+    "bodies": 80
+  },
+  "pureBlackOrWhite": {}
 }

@@ -1,76 +1,40 @@
-// The light kit: sparkles, sun, contact glow and signs of light. Lineless throughout.
+// The light kit: stars, dots, shafts. Lineless throughout.
 import { ROLE as R, type Tone } from '../palette.ts';
-import { circle, rect, type Pen } from '../pen.ts';
+import { circle, ellipse, rect, type Pen } from '../pen.ts';
 import { defKit } from './index.ts';
 
-/** A four-point star. */
-export function sparkle(pen: Pen, x: number, y: number, r: number, tone: Tone = R.white, thin = 0.12): void {
-  const t = r * thin;
-  pen.fill([x, y + r, x + t, y + t, x + r, y, x + t, y - t, x, y - r, x - t, y - t, x - r, y, x - t, y + t], tone);
+/** A four-point star with waisted arms. */
+export function sparkle(pen: Pen, x: number, y: number, r: number, tone: Tone = R.white, thin = 0.1): void {
+  const p: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    p.push(x + Math.cos(a) * r, y + Math.sin(a) * r);
+    for (const k of [0.25, 0.5, 0.75]) {
+      const b = a + (k * Math.PI) / 2;
+      const q = r * (thin + 0.16 * Math.pow(Math.abs(k - 0.5) * 2, 2));
+      p.push(x + Math.cos(b) * q, y + Math.sin(b) * q);
+    }
+  }
+  pen.fill(p, tone);
+}
+
+/** A warm dot with a soft halo: the small lights that are scattered through every print. */
+export function ember(pen: Pen, x: number, y: number, r: number, tone: number = R.lit2, a = 0.55): void {
+  pen.glow(x, y, r * 3.6, tone, a);
+  pen.fill(circle(x, y, r, 9), R.lit3);
 }
 
 defKit({
   id: 'sparkles',
   group: 'light',
-  w: 2,
-  h: 1.2,
+  w: 2.4,
+  h: 1.4,
   draw(pen) {
-    sparkle(pen, -0.5, 0.7, 0.26);
-    sparkle(pen, 0.1, 0.4, 0.14);
-    // orange dots with soft halos, and a few purple dots
-    for (const [x, y] of [
-      [0.5, 0.8],
-      [0.75, 0.45],
-    ]) {
-      pen.alpha(0.35).fill(circle(x, y, 0.13, 16), R.lit).alpha(1);
-      pen.fill(circle(x, y, 0.05, 10), R.lit);
-    }
-    pen.fill(circle(-0.1, 0.9, 0.035, 8), R.third);
-    pen.fill(circle(0.35, 0.25, 0.03, 8), R.third);
-  },
-});
-
-/** Diagonal shafts of sun, for the end only. Drawn in a (w, h) box from the top-right. */
-export function sunShafts(pen: Pen, w: number, h: number, n = 5, alpha = 0.22): void {
-  pen.alpha(alpha);
-  for (let i = 0; i < n; i++) {
-    const u = (i + 0.3) / n;
-    const x = w * (0.2 + u * 0.9);
-    const wd = w * (0.05 + 0.05 * ((i * 7) % 3));
-    pen.fill([x, h, x + wd, h, x + wd - h * 0.55, 0, x - h * 0.55, 0], R.halo);
-  }
-  pen.alpha(1);
-}
-
-defKit({
-  id: 'sun-shafts',
-  group: 'light',
-  w: 3,
-  h: 2.6,
-  draw(pen) {
-    pen.push(-1.4, 0.1);
-    sunShafts(pen, 2.4, 2.4, 4, 0.4);
-    pen.pop();
-  },
-});
-
-/** Rainbow lens flare: a row of translucent discs along a line. */
-export function lensFlare(pen: Pen, x0: number, y0: number, x1: number, y1: number, s = 1): void {
-  const tones: Tone[] = [R.red, R.lit, R.fig1, R.water1, R.third];
-  tones.forEach((t, i) => {
-    const u = (i + 1) / (tones.length + 0.5);
-    pen.alpha(0.2).fill(circle(x0 + (x1 - x0) * u, y0 + (y1 - y0) * u, s * (0.12 + 0.07 * ((i * 3) % 4)), 18), t);
-  });
-  pen.alpha(1);
-}
-
-defKit({
-  id: 'lens-flare',
-  group: 'light',
-  w: 3,
-  h: 1.6,
-  draw(pen) {
-    lensFlare(pen, -1.2, 1.3, 1.2, 0.2, 1.4);
+    sparkle(pen, -0.7, 0.8, 0.34);
+    sparkle(pen, 0, 0.5, 0.18);
+    ember(pen, 0.5, 0.95, 0.05);
+    ember(pen, 0.9, 0.5, 0.07);
+    ember(pen, 0.25, 1.1, 0.035, R.third);
   },
 });
 
@@ -80,48 +44,33 @@ export function contactGlow(pen: Pen, x0: number, x1: number, y: number): void {
 }
 
 defKit({
-  id: 'contact-glow',
+  id: 'lamp-pool',
   group: 'light',
-  w: 3,
+  w: 3.2,
   h: 1,
   draw(pen) {
-    pen.fill(rect(-1.3, 0.4, 1.3, 0.9), R.wall2);
-    pen.fill(rect(-1.3, 0.1, 1.3, 0.4), R.ground0);
-    contactGlow(pen, -1.3, 1.3, 0.4);
+    pen.alpha(0.5).fill(ellipse(0, 0.4, 1.5, 0.26, 30), R.lit2).alpha(1);
+    pen.fill(ellipse(0, 0.4, 1.0, 0.16, 30), R.lamp0);
+    pen.fill([-0.05, 0.42, 0.05, 0.42, 1.1, 0.2, 0.8, 0.17], R.ground0);
   },
 });
 
-/** Weather samples for the gallery: the live weather is drawn in screen space. */
 defKit({
   id: 'weather',
   group: 'light',
-  w: 4.2,
+  w: 4,
   h: 1.8,
   draw(pen) {
-    // still rain, wind-driven rain, snow, wind leaves, mist
-    for (let i = 0; i < 6; i++) pen.fill(rect(-1.9 + i * 0.11, 0.3 + (i % 3) * 0.25, -1.9 + i * 0.11 + 0.012, 0.75 + (i % 3) * 0.25), R.white);
+    for (let i = 0; i < 6; i++) pen.fill(rect(-1.8 + i * 0.12, 0.3 + (i % 3) * 0.25, -1.79 + i * 0.12, 0.8 + (i % 3) * 0.25), R.white);
+    for (let i = 0; i < 6; i++) pen.fill([-0.9 + i * 0.13, 0.4 + (i % 3) * 0.3, -0.888 + i * 0.13, 0.4 + (i % 3) * 0.3, -0.82 + i * 0.13, 0.58 + (i % 3) * 0.3, -0.832 + i * 0.13, 0.58 + (i % 3) * 0.3], R.white);
     for (let i = 0; i < 6; i++) {
-      const x = -1.05 + i * 0.12;
-      const y = 0.4 + (i % 3) * 0.3;
-      pen.fill([x, y, x + 0.014, y, x + 0.074, y + 0.17, x + 0.06, y + 0.17], R.white);
+      pen.glow(0.2 + (i % 3) * 0.22, 0.4 + i * 0.2, 0.1, R.white, 0.5);
+      pen.fill(circle(0.2 + (i % 3) * 0.22, 0.4 + i * 0.2, 0.032, 8), R.white);
     }
-    for (let i = 0; i < 5; i++) {
-      const x = -0.2 + (i % 3) * 0.2;
-      const y = 0.4 + i * 0.22;
-      pen.alpha(0.3).fill(circle(x, y, 0.07, 12), R.white).alpha(1);
-      pen.fill(circle(x, y, 0.03, 8), R.white);
-    }
-    for (let i = 0; i < 3; i++) {
-      const x = 0.7 + i * 0.25;
-      const y = 0.5 + i * 0.3;
-      pen.fill([x - 0.1, y, x, y + 0.05, x + 0.1, y, x, y + 0.02], R.fig0);
-    }
-    for (let i = 0; i < 3; i++) {
-      const pts: number[] = [];
-      for (let k = 0; k <= 12; k++) pts.push(1.3 + k * 0.05, 0.5 + i * 0.3 + Math.sin(k * 0.9 + i) * 0.035);
-      const back: number[] = [];
-      for (let k = 12; k >= 0; k--) back.push(1.3 + k * 0.05, 0.53 + i * 0.3 + Math.sin(k * 0.9 + i) * 0.035);
-      pen.alpha(0.4).fill([...pts, ...back], R.cloud).alpha(1);
+    for (let i = 0; i < 4; i++) {
+      const x = 1.1 + (i % 2) * 0.4;
+      const y = 0.45 + i * 0.3;
+      pen.fill([x - 0.12, y, x, y + 0.06, x + 0.12, y, x, y + 0.02], R.fig0);
     }
   },
 });

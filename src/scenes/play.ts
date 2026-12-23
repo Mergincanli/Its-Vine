@@ -1,47 +1,58 @@
 // The game: one continuous level, mouse only. Also hosts the sandbox, debug and watch pages.
 
-import { CanvasTexture, CustomBlending, LinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Vector3, type Group } from 'three';
+import { CanvasTexture, CustomBlending, DoubleSide, LinearFilter, Mesh, OneFactor, OneMinusSrcAlphaFactor, PlaneGeometry, ShaderMaterial, Vector3 } from 'three';
 import { Synth } from '../audio/synth.ts';
-import { drawCurl } from '../art/curl.ts';
+import { drawLock } from '../art/locks.ts';
 import { KEYS, ROLE as R, ROLE_COUNT, blendPalette, hex, type KeyName, type Palette } from '../art/palette.ts';
-import { OP_LINE, Pen, bez, circle, ellipse, rect, type Op } from '../art/pen.ts';
+import { OP_LINE, OP_STRIP, Pen, bez, circle, ellipse, rect, type Op } from '../art/pen.ts';
 import { kit } from '../art/kit/index.ts';
 import { sparkle } from '../art/kit/light.ts';
 import { seed as drawSeed } from '../art/kit/under.ts';
-import { dressHouse, drawFrame, drawPiece } from '../level/dress.ts';
+import { blurCard, dressHouse, drawPiece } from '../level/dress.ts';
 import { G, houseLevel } from '../level/house.ts';
 import { configFor } from '../level/index.ts';
 import { sandboxLevel } from '../level/sandbox.ts';
 import { log } from '../log.ts';
 import type { Mode } from '../mode.ts';
-import { drawInsects, drawLadybird, drawLantern, drawProps, drawTrail, drawVine, drawWeather, type WeatherKind } from '../render/actors.ts';
+import { drawInsects, drawLadybird, drawLantern, drawProps, drawVine, drawWeather, Trail, type WeatherKind } from '../render/actors.ts';
 import { STAGE_H, STAGE_W, Stage, type DynMesh, type LayerSpec } from '../render/stage.ts';
+import { moss } from '../art/kit/moss.ts';
+import { holdEdges, movingEdges } from '../level/edges.ts';
+import { Guide } from '../render/guide.ts';
 import { CameraRig } from '../sim/camera.ts';
 import { CREDIT, DEFAULT_CONFIG, DT, type VineConfig } from '../sim/config.ts';
 import { loadPhysics } from '../sim/physics.ts';
+import { outside, veil } from '../level/veil.ts';
+import { Progress } from '../sim/progress.ts';
 import { quant, unpackInputs, type Replay } from '../sim/replay.ts';
 import { Sim, type Seg } from '../sim/sim.ts';
 import type { Input, Level } from '../sim/types.ts';
 
 const LAYERS: LayerSpec[] = [
-  { name: 'moon', parallax: 0.02 },
-  { name: 'skyline', parallax: 0.08 },
-  { name: 'far', parallax: 0.2 },
-  { name: 'neighbours', parallax: 0.5, haze: 0.1, lineFade: 0.5 },
-  { name: 'facade', parallax: 1, lineFade: 0.12 },
-  { name: 'back', parallax: 1 },
-  { name: 'play', parallax: 1 },
+  { name: 'moon', parallax: 0.03 },
+  { name: 'skyline', parallax: 0.1 },
+  { name: 'far', parallax: 0.22 },
+  { name: 'neighbours', parallax: 0.5, haze: 0.08, lineFade: 0.3 },
+  { name: 'facade', parallax: 1, step: 0.8 },
+  { name: 'sun', parallax: 1, step: 0.8 },
+  { name: 'last', parallax: 1 },
+  { name: 'back', parallax: 1, step: 0.3 },
+  { name: 'play', parallax: 1, step: 0.5 },
   { name: 'vine', parallax: 1 },
-  { name: 'near', parallax: 1.05 },
-  { name: 'front', parallax: 0 },
-  { name: 'card', parallax: 0 },
+  { name: 'near', parallax: 1.12, front: true },
+  { name: 'nearRight', parallax: 1.12, front: true },
+  { name: 'nearTree', parallax: 1.12, front: true },
+  { name: 'blur', parallax: 1.6, front: true },
+  // the lantern is the player's hand: nothing may ever hide it, not the wet street, not a leaf
+  { name: 'light', parallax: 1, front: true },
+  { name: 'card', parallax: 0, front: true },
 ];
 
 const BEAT_KEYS: KeyName[] = ['plum', 'teal', 'teal', 'orange', 'orange', 'cyan', 'emerald', 'emerald', 'periwinkle', 'golden'];
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const smooth = (a: number, b: number, v: number) => {
-  const t = clamp((v - a) / (b - a), 0, 1);
+  const t = clamp((v - a) / (b - a), 0, 1); // works downhill too: a > b
   return t * t * (3 - 2 * t);
 };
 const mixn = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -58,12 +69,15 @@ function greyPalette(): Palette {
     [R.dark, '#1b1c1e'], [R.ink, '#141517'], [R.wall0, '#2a2c2f'], [R.wall1, '#3a3d41'], [R.wall2, '#4d5156'], [R.wall3, '#6a6f75'],
     [R.trim0, '#7d838a'], [R.trim1, '#a2a8af'], [R.sky0, '#232527'], [R.sky1, '#2b2d30'], [R.sky2, '#34373b'], [R.glow, '#565b61'],
     [R.metal0, '#7fb6c9'], [R.metal1, '#cfe7ef'], [R.dried, '#5b6066'], [R.ground0, '#1b1c1e'], [R.ground1, '#2a2c2f'], [R.fig0, '#a9cf7a'],
-    [R.fig1, '#e3f3b8'], [R.stem0, '#7b9a5c'], [R.stem1, '#566b48'], [R.third, '#e8b06a'], [R.red, '#c8483c'], [R.lit, '#e8b06a'],
+    [R.fig1, '#e3f3b8'], [R.stem0, '#7b9a5c'], [R.stem1, '#566b48'], [R.third, '#e8b06a'], [R.red, '#c8483c'], [R.lit2, '#e8b06a'],
   ] as [number, string][]) set(role, h);
   return p;
 }
 
-/** Draw a display list to a 2D canvas as a soft white mask: the pre-blurred foreground. */
+/**
+ * Draw a display list to a 2D canvas as a soft mask: the pre-blurred foreground. Red carries
+ * which of two tones a shape has, alpha its coverage; the shader looks both up in the key.
+ */
 function blurredMask(ops: Op[], w: number, h: number, pxPerUnit: number, blur: number): HTMLCanvasElement {
   const cv = document.createElement('canvas');
   cv.width = Math.round(w * pxPerUnit);
@@ -71,19 +85,21 @@ function blurredMask(ops: Op[], w: number, h: number, pxPerUnit: number, blur: n
   const c = cv.getContext('2d') as CanvasRenderingContext2D;
   // Shapes are drawn far off-canvas and only their blurred shadows land on it (works in every browser).
   const far = cv.width * 3;
-  c.shadowColor = '#fff';
   c.shadowBlur = blur;
   c.shadowOffsetX = far;
   c.fillStyle = '#fff';
   for (const o of ops) {
     if (o.k === OP_LINE) continue;
+    c.shadowColor = o.a === R.fg ? 'rgb(0,0,0)' : 'rgb(255,0,0)';
+    const n = o.pts.length / 2;
+    const at = (i: number): [number, number] => [(o.pts[i * 2] + w / 2) * pxPerUnit - far, (h / 2 - o.pts[i * 2 + 1]) * pxPerUnit];
+    const order: number[] = [];
+    if (o.k === OP_STRIP) {
+      for (let i = 0; i < n / 2; i++) order.push(i);
+      for (let i = n - 1; i >= n / 2; i--) order.push(i);
+    } else for (let i = 0; i < n; i++) order.push(i);
     c.beginPath();
-    for (let i = 0; i < o.pts.length; i += 2) {
-      const x = (o.pts[i] + w / 2) * pxPerUnit - far;
-      const y = (h / 2 - o.pts[i + 1]) * pxPerUnit;
-      if (i === 0) c.moveTo(x, y);
-      else c.lineTo(x, y);
-    }
+    order.forEach((i, k) => (k ? c.lineTo(...at(i)) : c.moveTo(...at(i))));
     c.closePath();
     c.fill();
   }
@@ -109,15 +125,54 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   const parallax: Record<string, number> = {};
   for (const l of LAYERS) parallax[l.name] = l.parallax;
   let titleMeshes: Mesh[] = [];
+  /** Sunflowers that come up behind the ridge in the last beat. */
+  let sunMeshes: Mesh[] = [];
+  /** Foreground cards, each belonging to one resting height of the camera. */
+  const blurs: { mat: ShaderMaterial; mesh: Mesh; x: number; cx: number; cy: number }[] = [];
   if (!sandbox) {
     const d = dressHouse(level, parallax);
     for (const name of Object.keys(d.layers)) {
-      const pen = d.layers[name];
-      if (pen.ops.length) stage.addStatic(name, pen.ops);
-      if (pen.texts.length) {
-        const meshes = stage.addTexts(name, pen.texts, 2);
+      const made = stage.addClusters(name, d.layers[name]);
+      if (name === 'sun') sunMeshes = made;
+      for (const pen of d.layers[name]) {
+        if (!pen.texts.length) continue;
+        const meshes = stage.addTexts(name, pen.texts, 40);
         if (name === 'back') titleMeshes = meshes;
       }
+    }
+    // the blurred leaves at the frame's bottom corners
+    const blur = stage.layer('blur');
+    const cards = [0, 1, 2, 3].map((k) => {
+      const tex = new CanvasTexture(blurredMask(blurCard(k).ops, 7, 6, 72, 13));
+      tex.minFilter = LinearFilter;
+      tex.generateMipmaps = false;
+      return new ShaderMaterial({
+        uniforms: { uPal: stage.shared.uPal, map: { value: tex }, uTone: { value: new Vector3(R.leaf0, R.leaf1, 0.8) }, uFade: { value: 1 } },
+        vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+        fragmentShader: `uniform vec3 uPal[${ROLE_COUNT}]; uniform sampler2D map; uniform vec3 uTone; uniform float uFade; varying vec2 vUv;
+          void main() { vec4 t = texture2D(map, vUv); float a = t.a * uFade; vec3 c = mix(uPal[int(uTone.x + 0.5)], uPal[int(uTone.y + 0.5)], t.a > 0.01 ? clamp(t.r / t.a, 0.0, 1.0) * uTone.z : 0.0); gl_FragColor = vec4(c * a, a); }`,
+        depthTest: false,
+        depthWrite: false,
+        transparent: true,
+        side: DoubleSide,
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneMinusSrcAlphaFactor,
+        blendSrcAlpha: OneFactor,
+        blendDstAlpha: OneMinusSrcAlphaFactor,
+      });
+    });
+    const quad = new PlaneGeometry(7, 6);
+    for (const b of d.blur) {
+      const mat = cards[b.kind].clone();
+      mat.uniforms.uPal = stage.shared.uPal;
+      mat.uniforms.map.value = cards[b.kind].uniforms.map.value;
+      const mesh = new Mesh(quad, mat);
+      blurs.push({ mat, mesh, x: b.x, cx: b.cx, cy: b.cy });
+      mesh.position.set(b.x, b.y + 1.4, 0);
+      mesh.scale.set(-b.flip * b.scale, b.scale, 1);
+      mesh.renderOrder = blur.order;
+      blur.group.add(mesh);
     }
   } else {
     const pen = new Pen();
@@ -125,49 +180,12 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     stage.addStatic('play', pen.ops);
   }
 
-  // The foreground frame: glued to the camera. Dark blurred leaves below, a canopy above.
-  const front = stage.layer('front');
-  const frontGroup: Group = front.group;
-  const canopyMat = stage.makeMaterial(0, 0);
-  const rootsMat = stage.makeMaterial(0, 0);
-  let blurMat: ShaderMaterial | null = null;
-  if (!sandbox) {
-    const top = stage.addStatic('front', drawFrame('top').ops, 2);
-    top.material = canopyMat;
-    const rootsMesh = stage.addStatic('front', drawFrame('roots').ops, 1);
-    rootsMesh.material = rootsMat;
-    const mask = blurredMask(drawFrame('bottom').ops, 14, 8, 96, 10);
-    const tex = new CanvasTexture(mask);
-    tex.minFilter = LinearFilter;
-    tex.generateMipmaps = false;
-    blurMat = new ShaderMaterial({
-      uniforms: { uPal: stage.shared.uPal, map: { value: tex }, uTone: { value: new Vector3(R.fg, R.fg, 0) }, uFade: { value: 1 } },
-      vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-      fragmentShader: `uniform vec3 uPal[${ROLE_COUNT}]; uniform sampler2D map; uniform vec3 uTone; uniform float uFade; varying vec2 vUv;
-        void main() { float a = texture2D(map, vUv).a * uFade; gl_FragColor = vec4(uPal[int(uTone.x + 0.5)] * a, a); }`,
-      depthTest: false,
-      depthWrite: false,
-      transparent: true,
-      blending: CustomBlending,
-      blendSrc: OneFactor,
-      blendDst: OneMinusSrcAlphaFactor,
-      blendSrcAlpha: OneFactor,
-      blendDstAlpha: OneMinusSrcAlphaFactor,
-    });
-    const quad = new Mesh(new PlaneGeometry(14, 8), blurMat);
-    quad.position.set(0, -3.9, 0);
-    quad.renderOrder = front.order + 5;
-    frontGroup.add(quad);
-  }
-
   // ---------------------------------------------------------------- dynamic meshes
-  const dBack = stage.addDynamic('back', 90);
-  const dStrip = stage.addDynamic('play', 80);
   const dTrail = stage.addDynamic('vine', 10);
   const dProps = stage.addDynamic('vine', 20);
   const dVine = stage.addDynamic('vine', 30);
   const dBugs = stage.addDynamic('vine', 40);
-  const dLantern = stage.addDynamic('vine', 60);
+  const dLantern = stage.addDynamic('light');
   const dActors = stage.addDynamic('facade', 50);
   const dCard = stage.addDynamic('card', 10);
   const dWeather: DynMesh = stage.addOverlay(0);
@@ -188,14 +206,24 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   let drinkAt = -100;
   const waterFade = new Map<string, number>();
   let trailCount = -1;
+  const trail = new Trail();
+  const prog = new Progress(sim.beat);
+  const guide = new Guide();
+  const edges = holdEdges(level);
   let acc = 0;
+  /** Where the camera stood when the finale began. */
+  const from = { x: 6, y: 22 };
   let paused = false;
+  /** Recent frame gaps in ms, and how many slow stretches in a row. */
+  const pace = { gaps: [] as number[], slow: 0 };
   let last = performance.now();
   let frames = 0;
   let fps = 0;
   let fpsT = 0;
   const pointer = { u: 0.5, v: 0.4, left: false, right: false };
   const cam = { x: 6, y: sim.checkpoint.y + 2, vx: 0, vy: 0, zoom: 1 };
+  /** 1 while the way on leads off the right of the house: the leaves there draw aside to show the wire. */
+  let open = outside(sim) ? 1 : 0;
   // The camera steps with the sim, so the frame (and what the lantern can reach) is deterministic.
   const rig = new CameraRig(sandbox);
   let replay: Input[] | null = null;
@@ -214,6 +242,15 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     replay = unpackInputs(data.data);
   }
 
+  // strings are worked out between frames, long before anyone needs them
+  if (!sandbox) {
+    if (phase === 'play') synth.music.play(sim.beat);
+    const work = (): void => {
+      if (synth.music.prepare()) setTimeout(work, 50);
+    };
+    if (!mode.mute) setTimeout(work, 300);
+  }
+
   function restart(beat?: number): void {
     sim.free();
     sim = new Sim(Rp, level, cfg, { beat });
@@ -222,6 +259,10 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     drinkAt = -100;
     waterFade.clear();
     trailCount = -1;
+    trail.reset();
+    prog.reset(sim.beat);
+    guide.reset();
+    if (!sandbox) synth.music.play(sim.beat);
     replayAt = 0;
     keyPos = sim.beat;
     phase = 'play';
@@ -262,6 +303,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       synth.suspend();
     } else {
       last = performance.now();
+      pace.gaps.length = 0;
       synth.resume();
     }
   };
@@ -309,6 +351,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
   function endOpening(): void {
     phase = 'play';
+    synth.music.play(0);
     phaseT = 0;
     keyPos = 0;
     snapCamera();
@@ -336,11 +379,18 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     rig.step(sim, input.x, input.y);
     simTime += DT;
     lantern = { x: input.x, y: input.y };
+    if (!sandbox) {
+      prog.step(sim);
+      synth.music.conductor.progress(sim.beat, prog.within(sim.beat));
+      if (prog.gained) synth.music.reach(prog.at);
+    }
+    guide.step(sim, prog, DT);
+    open = clamp(open + (outside(sim) ? DT : -DT) * 1.2, 0, 1);
     for (const e of sim.events) {
       switch (e.t) {
         case 'grow':
           born.set(e.id, simTime);
-          synth.pluck(e.y);
+          synth.rustle();
           break;
         case 'rootlet':
           synth.tick();
@@ -351,6 +401,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           break;
         case 'blocked':
           synth.blocked();
+          break;
+        case 'turned':
+          synth.turned();
           break;
         case 'drink':
           drinkAt = simTime;
@@ -393,7 +446,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           log('run_complete', { seconds: e.seconds });
           phase = 'finale';
           phaseT = 0;
-          synth.bloom();
+          from.x = cam.x;
+          from.y = cam.y;
+          synth.music.conductor.finish();
           break;
         default:
           break;
@@ -429,12 +484,14 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
         if (steps === 6) acc = 0;
       }
       if (phase === 'finale') {
-        // pull back until the whole house fits the frame
-        const u = smooth(0.5, 5, phaseT);
-        const tz = mixn(1, 1.95, u);
-        cam.zoom = tz;
-        cam.x += (mixn(cam.x, 6, u) - cam.x) * 0.2;
-        cam.y += (mixn(cam.y, 13.3, u) - cam.y) * 0.2;
+        // first in close, to the window; then back until the whole house fits the frame,
+        // with the bloom running down the wall ahead of the camera
+        const near = smooth(0.2, 1.9, phaseT);
+        const far = smooth(6.4, 11.2, phaseT);
+        const at = (from: number, close: number, wide: number) => mixn(mixn(from, close, near), wide, far);
+        cam.x = at(from.x, G.gable.x + 0.05, 6);
+        cam.y = at(from.y, G.box.y1 + 0.72, 14.45);
+        cam.zoom = at(1, 0.44, 2.13);
       } else {
         const a = clamp(acc / DT, 0, 1);
         const px = cam.x;
@@ -459,6 +516,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       }
     } else weatherAmt = Math.min(1, weatherAmt + dt * 0.6);
     const wet = weatherKind === 'rain' || weatherKind === 'slant' ? weatherAmt : 0;
+    synth.music.update();
     synth.setWeather(wet * (cam.y > 0 ? 1 : 0.25), weatherKind === 'wind' ? weatherAmt : weatherKind === 'snow' ? weatherAmt * 0.4 : 0.08, stage.time);
     const want = sim.lantern.grow && !sim.nibbled ? 1 : 0;
     bright += (want - bright) * (1 - Math.exp(-dt * 10));
@@ -501,51 +559,20 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       .slice(0, 7);
     for (const { l } of lamps) {
       lights.push({ x: l.x, y: l.y, r: l.radius * 0.8, s: 1 });
-      stage.halo(l.x, l.y, l.radius * 0.6, R.halo, 0.3);
+      stage.halo(l.x, l.y, l.radius * 0.7, R.halo, 0.3);
       if (l.kit === 'pole-light') stage.glare(l.x, l.y, 2.6, 0.22, R.halo, 0.55);
     }
     stage.setLights(lights);
-    if (showLantern) stage.halo(lx, ly, 0.9 + 0.7 * bright, R.halo, 0.42 + 0.3 * bright);
+    if (showLantern) stage.halo(lx, ly, 0.8 + 0.6 * bright, R.halo, 0.3 + 0.2 * bright);
 
-    // the lantern's flat disc on the wall behind it
-    const pb = dBack.begin();
-    if (showLantern) pb.alpha(0.5).fill(circle(lx, ly, 0.8 + 0.35 * bright, 30), R.glow).alpha(1);
-    dBack.end();
-
-    // the wet street: a dark strip holding blurred, mirrored light, crossed by thin lines
-    const ps = dStrip.begin();
-    if (!sandbox) {
-      const a = smooth(0.5, 4.5, cam.y) * (phase === 'opening' ? smooth(9.1, 8.6, phaseT) : 1);
-      if (a > 0.01) {
-        ps.alpha(a).fill(rect(-9, -2.6, 36, -0.3), R.ground0);
-        const refl: [number, number, number][] = [
-          [G.winX, 1.05, R.pane1],
-          [5.85, 1.05, R.pane1],
-          [G.doorX, 1.2, R.red],
-          [G.lampX, 0.5, R.lamp1],
-          [4.4, 0.55, R.pane1],
-          [G.twin.x, 0.8, R.lamp1],
-          [16.4, 0.5, R.lamp1],
-        ];
-        for (const [x, w, role] of refl) {
-          for (let k = 0; k < 6; k++) {
-            const y0 = -0.34 - k * 0.2;
-            const wob = Math.sin(time * 1.1 + k * 1.7 + x) * 0.05 * (1 + k * 0.3);
-            ps.alpha(a * 0.5 * (1 - k / 6.5)).fill(rect(x - w / 2 - k * 0.05 + wob, y0 - 0.17, x + w / 2 + k * 0.05 + wob, y0), role);
-          }
-        }
-        for (let k = 0; k < 9; k++) ps.alpha(a * 0.7).fill(rect(-9, -0.42 - k * 0.15, 36, -0.42 - k * 0.15 + 0.014), R.ground1);
-        ps.alpha(1);
-      }
-    }
-    dStrip.end();
+    // the wet street mirrors whatever stands above the kerb
+    stage.wet.uniforms.uWet.value = sandbox ? 0 : smooth(0.2, 3.6, cam.y) * (phase === 'opening' ? smooth(9.2, 8.7, phaseT) : 1);
 
     // trail (rebuilt when it changes, and every frame while it blooms)
-    const blooming = phase === 'finale' && phaseT > 3;
-    if (sim.dried.length !== trailCount || blooming) {
+    const blooming = phase === 'finale' && phaseT > 5.6;
+    if (sim.dried.length !== trailCount || blooming || trail.busy(sim)) {
       trailCount = sim.dried.length;
-      const pt = dTrail.begin();
-      drawTrail(pt, sim, { time, bloomY: blooming ? mixn(29, -10, smooth(3, 13, phaseT)) : null, bloomAge: phaseT });
+      trail.draw(dTrail.begin(), sim, { time, bloomY: blooming ? mixn(30, -12, smooth(5.6, 14, phaseT)) : null });
       dTrail.end();
     }
 
@@ -557,7 +584,18 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       waterFade.set(id, nv);
       return nv;
     });
-    for (const w of level.waters) if (!sim.drunk.has(w.id)) stage.halo(w.x, w.y, w.r * 2.2, R.water1, 0.35);
+    if (!sandbox && phase !== 'finale') {
+      // the window box is empty until the end
+      const b = G.box;
+      kit(pp, 'window-box', 0, 0, { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, full: 0 });
+      moss(pp, b.x1, b.y1, b.x0, b.y1, 0, 1, { seed: 5, cover: 0.9, sprout: 0.8 });
+      moss(pp, b.x0, b.y0, b.x1, b.y0, 0, -1, { seed: 6, cover: 0.6, size: 0.85, sprout: 0.3 });
+      moss(pp, b.x1, b.y0, b.x1, b.y1, 1, 0, { seed: 7, cover: 0.8, size: 0.85, sprout: 0.2 });
+    }
+    if (phase === 'play' && !sandbox) {
+      guide.drawHolds(pp, sim, [...edges, ...movingEdges(sim)], lx, ly, time);
+      guide.drawGlints(pp, level, cam.x, cam.y, time);
+    }
     dProps.end();
 
     const pv = dVine.begin();
@@ -587,55 +625,104 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     dBugs.end();
 
     const pl = dLantern.begin();
-    if (showLantern) drawLantern(pl, lx, ly, bright, sim.spare, sim.maxLen, time);
+    if (showLantern) {
+      if (!sandbox) guide.drawHint(pl, sim, prog, time);
+      guide.drawAim(pl, sim, lx, ly, time);
+      guide.drawBumps(pl, sim, time);
+      guide.drawGauge(pl, sim, lx, ly, time);
+      drawLantern(pl, lx, ly, bright, time);
+      if (!replay) guide.drawLesson(pl, sim, cam.x, cam.y, lx, ly, time);
+    }
     if (phase === 'opening') {
       const s = seedAt(phaseT);
-      drawSeed(pl, s.x, s.y, 0.09, s.rot);
+      pl.push(s.x, s.y, Math.sin(phaseT * 2.4) * 0.6);
+      drawSeed(pl, 0.17);
+      pl.pop();
     }
-    dLantern.end();
 
     // actors on the house: the cat, the old woman, the window box coming into flower
     const pa = dActors.begin();
     if (!sandbox) {
       const tp = sim.segs.length ? sim.tipPoint() : { x: 6, y: 0 };
-      const cx = G.box.x0 + 0.02;
-      const look = phase === 'opening' ? clamp((seedAt(phaseT).x - cx) * 0.6, -1, 1) : clamp((tp.x - cx) / 4, -1, 1);
-      // the cat sits in the dormer window beside the box
-      pa.push(G.gable.x - 0.3, G.box.y1 + 0.22, 0, 0.52);
-      kit(pa, 'cat', 0, 0, { look });
-      pa.pop();
-      if (phase === 'finale') {
-        const open = smooth(9.5, 11, phaseT);
-        if (open > 0) {
-          pa.push(G.gable.x + 0.28, G.box.y1 + 0.18, 0, 0.5 * open, 0.5);
-          kit(pa, 'old-woman', 0, 0, { can: true, pour: smooth(11.5, 12.5, phaseT) });
-          pa.pop();
-          if (phaseT > 12) {
-            for (let k = 0; k < 4; k++) {
-              const t = (phaseT * 1.3 + k / 4) % 1;
-              pa.alpha(1 - t).fill(circle(G.gable.x + 0.62, G.box.y1 + 0.5 - t * 0.5, 0.018, 6), R.water0).alpha(1);
-            }
+      const gx = G.gable.x;
+      const gy = G.box.y1;
+      const cx = gx - 0.32;
+      const look = phase === 'opening' ? clamp((seedAt(phaseT).x - cx) * 0.6, -1, 1) : phase === 'finale' ? 0.9 : clamp((tp.x - cx) / 4, -1, 1);
+      const open = phase === 'finale' ? smooth(1.2, 2.3, phaseT) : 0;
+      if (open > 0) {
+        // the sashes swing out and the room behind is all light
+        const h = G.gable.y0 - gy - 0.26;
+        const y0 = gy + 0.03;
+        pa.grad(rect(gx - 0.56, y0, gx + 0.56, y0 + h), R.pane1, R.pane0, 0, y0, 0, y0 + h);
+        pa.fill(rect(gx - 0.56, y0, gx + 0.56, y0 + 0.3), R.room0);
+        pa.fill(rect(gx + 0.12, y0 + 0.66, gx + 0.42, y0 + 1.04), R.frame).fill(rect(gx + 0.16, y0 + 0.7, gx + 0.38, y0 + 1.0), R.pale);
+        pa.line(rect(gx - 0.56, y0, gx + 0.56, y0 + h), true, 1.2);
+        for (const d of [-1, 1]) {
+          const a = gx + d * 0.56;
+          const b = a + d * 0.42 * open;
+          const s = 0.09 * open;
+          const q = [a, y0, b, y0 - s, b, y0 + h + s * 0.6, a, y0 + h];
+          pa.fill(q, R.wall3).line(q, true, 1.2);
+          const i = (u: number, v: number): [number, number] => [mixn(a, b, u), mixn(mixn(y0, y0 - s, u), mixn(y0 + h, y0 + h + s * 0.6, u), v)];
+          for (let r = 0; r < 4; r++) {
+            const p = [...i(0.16, 0.05 + r * 0.24), ...i(0.86, 0.05 + r * 0.24), ...i(0.86, 0.23 + r * 0.24), ...i(0.16, 0.23 + r * 0.24)];
+            pa.grad(p, R.sky1, R.sky2, 0, p[1], 0, p[5]).line(p, true, 1);
           }
         }
-        const fl = smooth(12.5, 16, phaseT);
-        if (fl > 0) {
-          pa.push((G.box.x0 + G.box.x1) / 2, G.box.y1 - 0.62, 0, 1, fl);
-          kit(pa, 'flower-box-spill', 0, 0.2, { w: G.box.x1 - G.box.x0 - 0.1, seed: 4, blooms: true, empty: false });
-          pa.pop();
+      }
+      if (phase !== 'finale') {
+        pa.push(cx, gy + 0.1, 0, 0.56);
+        kit(pa, 'cat', 0, 0, { look });
+        pa.pop();
+      } else {
+        // leaning out over the box, in front of the vine that has just arrived
+        const up = smooth(1.8, 2.8, phaseT);
+        const pour = smooth(2.9, 3.5, phaseT) * (1 - smooth(6.2, 7, phaseT));
+        if (up > 0) {
+          pl.push(gx - 0.14, gy + 0.02 - (1 - up) * 0.6, 0, 0.84);
+          pl.alpha(up);
+          kit(pl, 'old-woman', 0, 0, { can: true, pour });
+          pl.alpha(1).pop();
         }
+        if (pour > 0.5) {
+          for (let k = 0; k < 9; k++) {
+            const t = (phaseT * 1.7 + k / 9) % 1;
+            const x = gx + 0.72 + (k % 3) * 0.035 + t * 0.06;
+            pl.alpha(1 - t * 0.6).fill(ellipse(x, gy + 0.4 - t * t * 0.42, 0.014, 0.03, 6), R.water0).alpha(1);
+          }
+        }
+        pl.push(cx - 0.36, gy + 0.02, 0, 0.62);
+        kit(pl, 'cat', 0, 0, { look });
+        pl.pop();
+        kit(pl, 'window-box', 0, 0, { x0: G.box.x0, y0: G.box.y0, x1: G.box.x1, y1: G.box.y1, full: smooth(3.3, 5.8, phaseT) });
       }
     }
     dActors.end();
+    dLantern.end();
 
     // frame, fades and the card
     const zoom = cam.zoom;
-    frontGroup.scale.set(zoom, zoom, 1);
-    frontGroup.position.x += clamp(-cam.vx * 0.05, -0.4, 0.4) + Math.sin(time * 0.4) * 0.05;
     cardGroup.scale.set(zoom, zoom, 1);
-    const above = smooth(0.5, 5, cam.y);
-    canopyMat.uniforms.uFade.value = above * (phase === 'finale' ? 1 - smooth(1, 4, phaseT) : 1);
-    rootsMat.uniforms.uFade.value = 1 - above;
-    if (blurMat) blurMat.uniforms.uFade.value = phase === 'finale' ? 1 - smooth(1, 4, phaseT) : 0.96;
+    // the near trees frame the climb; the last picture is framed by the street itself
+    const out = phase === 'finale' ? 1 - smooth(1, 4, phaseT) : 1;
+    for (const [name, f] of veil(cam.x, open)) {
+      const l = stage.layer(name);
+      l.material.uniforms.uFade.value = f * out;
+      l.group.visible = f * out > 0.01;
+    }
+    stage.layer('last').group.visible = phase === 'finale';
+    const up = phase === 'opening' ? 0 : smooth(8.15, 9, keyPos);
+    sunMeshes.forEach((m, i) => {
+      const u = smooth(i * 0.25, 0.75 + i * 0.25, up);
+      m.visible = u > 0.01;
+      m.scale.y = u;
+      m.position.y = G.deck.y * (1 - u);
+    });
+    for (const b of blurs) {
+      const f = smooth(3.4, 1.4, Math.hypot(cam.x - b.cx, (cam.y - b.cy) * 1.25)) * out * (b.x > b.cx && b.cx < 7 ? 1 - open : 1);
+      b.mesh.visible = f > 0.01;
+      b.mat.uniforms.uFade.value = f * 0.97;
+    }
     const pc = dCard.begin();
     if (phase === 'finale') {
       const a = smooth(15, 17, phaseT);
@@ -645,7 +732,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
         // a small curl invites the click that plays again
         if (phaseT > 17.5) {
           pc.alpha(0.6 + 0.4 * Math.sin(time * 3));
-          drawCurl(pc, 0, -6.95, 0.13, time * 0.6, 1, R.pane0, { inner: 1, lineless: true });
+          drawLock(pc, 0, -7.1, 0.3, Math.PI / 2 + Math.sin(time * 1.4) * 0.3, 1, R.pane0, { lineless: true, curl: 1, fat: 0.4 });
           pc.alpha(1);
         }
       }
@@ -659,7 +746,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
 
     // weather, in screen space over everything
     const pw = dWeather.begin();
-    drawWeather(pw, weatherKind, weatherAmt * (cam.y < 0 ? 0 : 1), time);
+    drawWeather(pw, weatherKind, weatherAmt * (cam.y < 0 ? 0 : 1), time, -cam.y / cam.zoom);
     if (phase === 'opening' && phaseT > 1 && phaseT < 3.2) {
       // the gust that lifts the seed
       const g = smooth(1, 1.6, phaseT) * (1 - smooth(2.4, 3.2, phaseT));
@@ -672,7 +759,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     }
     if (phase === 'finale') {
       const s = smooth(2, 6, phaseT);
-      for (let k = 0; k < 5; k++) pw.alpha(0.12 * s).fill(circle(4.2 - k * 1.9, 5.6 - k * 2.5, 0.25 + (k % 3) * 0.18, 20), [R.red, R.lit, R.fig1, R.water1, R.third][k]);
+      for (let k = 0; k < 5; k++) pw.alpha(0.12 * s).fill(circle(4.2 - k * 1.9, 5.6 - k * 2.5, 0.25 + (k % 3) * 0.18, 20), [R.red, R.lit2, R.fig1, R.water1, R.third][k]);
       pw.alpha(1);
       sparkle(pw, 4.9, 6.4, 0.5 * s, R.white, 0.06);
     }
@@ -682,7 +769,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
 
   function drawDebug(pen: Pen): void {
-    const tone = { grip: R.lit, slip: R.water0, bounce: R.red } as const;
+    const tone = { grip: R.lit2, slip: R.water0, bounce: R.red } as const;
     for (const p of level.pieces) {
       if (p.mount) continue;
       for (const s of p.shapes) {
@@ -750,14 +837,36 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     return { el };
   }
 
+  /**
+   * A slow machine gets a softer picture, never a slower game. One hitch must not count, so it
+   * judges the median frame over 90 frames, and only after two slow stretches in a row. It
+   * waits out the opening and the first seconds of play, when things are still loading.
+   */
+  function watchSpeed(gap: number): void {
+    if (phase !== 'play' || phaseT < 4) return;
+    pace.gaps.push(gap);
+    if (pace.gaps.length < 90) return;
+    const mid = pace.gaps.sort((p, q) => p - q)[45];
+    pace.gaps.length = 0;
+    pace.slow = mid > 21 ? pace.slow + 1 : 0;
+    if (pace.slow >= 2 && stage.quality > 0.5) {
+      pace.slow = 0;
+      stage.quality = Math.max(0.5, stage.quality * 0.82);
+      stage.resize();
+    }
+  }
+
   function frame(now: number): void {
-    const dt = paused ? 0 : Math.min(0.1, (now - last) / 1000);
+    const gap = now - last;
+    // the first frame can be stamped before loading ended: time must never run backwards
+    const dt = paused ? 0 : clamp(gap / 1000, 0, 0.1);
     last = now;
     if (!paused) {
       update(dt);
       draw(dt);
       frames++;
       fpsT += dt;
+      watchSpeed(gap);
       if (fpsT >= 0.5) {
         fps = frames / fpsT;
         frames = 0;
@@ -765,7 +874,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       }
       if (debugEl) {
         debugEl.textContent =
-          `${fps.toFixed(0)} fps  ${stage.stats.calls} draw calls  ${(stage.stats.triangles / 1000).toFixed(0)}k tris\n` +
+          `${fps.toFixed(0)} fps  ${Math.round(stage.quality * 100)}% sharp  ${stage.stats.calls} draw calls  ${(stage.stats.triangles / 1000).toFixed(0)}k tris\n` +
           `bodies ${sim.world.bodies.len()}  beat ${sim.beat}  length ${sim.segs.length}/${sim.maxLen}  rootlets ${sim.segs.length ? sim.rootCount() : 0}\n` +
           `falls ${sim.stats.falls}  snips ${sim.stats.snips}  nibbles ${sim.stats.nibbles}  t ${simTime.toFixed(1)} s` +
           (sandbox ? '\nleft: grow   right: wither back   both for 1 s: re-sprout' : '');
@@ -773,6 +882,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     }
     requestAnimationFrame(frame);
   }
+  // Send every drawing to the graphics card now, so the opening's pan never stops to load one.
+  stage.warmUp();
+  last = performance.now();
   requestAnimationFrame(frame);
 
   // A host that reloads the page for a new version can hand back where the player was.
@@ -814,7 +926,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     setPhaseTime(t: number) {
       phaseT = t;
     },
-    stats: () => ({ ...stage.stats, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
+    stats: () => ({ ...stage.stats, quality: stage.quality, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
   };
   w.__ready = true;
 }

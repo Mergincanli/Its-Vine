@@ -6,3 +6,5 @@ import './life.ts';
 import './under.ts';
 import './sky.ts';
 import './light.ts';
+import './moss.ts';
+import './flora.ts';

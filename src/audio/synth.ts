@@ -1,6 +1,7 @@
 // All sound is synthesised with Web Audio: no audio files. Started on the first click.
+// Here are the weather and the small noises of the garden; the piano lives in music.ts.
 
-const PENTA = [0, 2, 4, 7, 9];
+import { Music } from './music.ts';
 
 export class Synth {
   private ctx: AudioContext | null = null;
@@ -10,7 +11,8 @@ export class Synth {
   private windGain: GainNode | null = null;
   private windFilter: BiquadFilterNode | null = null;
   muted = false;
-  private lastPluck = 0;
+  readonly music = new Music();
+  private leaves = 0;
 
   /** Call from a click handler: browsers only start audio on a user gesture. */
   start(): void {
@@ -27,6 +29,13 @@ export class Synth {
       const comp = ctx.createDynamicsCompressor();
       master.connect(comp).connect(ctx.destination);
       this.master = master;
+      // the piano keeps its own dynamics; this only catches a very full chord
+      const guard = ctx.createDynamicsCompressor();
+      guard.threshold.value = -5;
+      guard.ratio.value = 6;
+      guard.knee.value = 4;
+      guard.connect(ctx.destination);
+      this.music.attach(ctx, guard);
       // two seconds of white noise for rain, wind, ticks and pops
       const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
       const d = buf.getChannelData(0);
@@ -81,8 +90,8 @@ export class Synth {
   setWeather(rain: number, wind: number, time: number): void {
     if (!this.ctx || !this.rainGain || !this.windGain || !this.windFilter) return;
     const t = this.ctx.currentTime;
-    this.rainGain.gain.setTargetAtTime(0.11 * rain, t, 0.5);
-    this.windGain.gain.setTargetAtTime(0.16 * wind, t, 0.6);
+    this.rainGain.gain.setTargetAtTime(0.075 * rain, t, 0.5);
+    this.windGain.gain.setTargetAtTime(0.11 * wind, t, 0.6);
     this.windFilter.frequency.setTargetAtTime(380 + 220 * Math.sin(time * 0.37) + 90 * Math.sin(time * 1.1), t, 0.3);
   }
 
@@ -92,37 +101,11 @@ export class Synth {
     gain.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
   }
 
-  /** A soft plucked string on a pentatonic scale; pitch rises with height. */
-  pluck(height: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const now = ctx.currentTime;
-    if (now - this.lastPluck < 0.05) return;
-    this.lastPluck = now;
-    const step = Math.max(0, Math.round((height + 9) * 0.62));
-    const semis = PENTA[step % 5] + 12 * Math.floor(step / 5);
-    const f = 110 * Math.pow(2, semis / 12);
-    const o = ctx.createOscillator();
-    o.type = 'triangle';
-    o.frequency.value = f;
-    const o2 = ctx.createOscillator();
-    o2.type = 'sine';
-    o2.frequency.value = f * 2.003;
-    const lp = ctx.createBiquadFilter();
-    lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(Math.min(9000, f * 6), now);
-    lp.frequency.exponentialRampToValueAtTime(Math.max(300, f * 1.2), now + 0.35);
-    const g = ctx.createGain();
-    this.env(g, 0.2, 0.004, 0.5, now);
-    const g2 = ctx.createGain();
-    g2.gain.value = 0.3;
-    o.connect(lp);
-    o2.connect(g2).connect(lp);
-    lp.connect(g).connect(this.master);
-    o.start(now);
-    o2.start(now);
-    o.stop(now + 0.6);
-    o2.stop(now + 0.6);
+  /** The vine grows: every third leaf brushes the wall, barely louder than the rain. */
+  rustle(): void {
+    if (this.leaves++ % 3) return;
+    const k = (this.leaves * 0.618) % 1;
+    this.burst(1900 + 1500 * k, 0.9, 0.028 + 0.012 * k, 0.07);
   }
 
   private burst(freq: number, q: number, peak: number, decay: number, type: BiquadFilterType = 'bandpass'): void {
@@ -158,7 +141,7 @@ export class Synth {
 
   /** A rootlet draws itself onto the surface. */
   tick(): void {
-    this.burst(4200, 6, 0.12, 0.03);
+    this.burst(3600, 5, 0.05, 0.03);
   }
 
   /** A rootlet snaps. */
@@ -167,36 +150,21 @@ export class Synth {
     this.burst(900, 2, 0.1, 0.05);
   }
 
-  /** Water: a low string chord. */
+  /** Water: a drop falls in, and the piano rolls the chord it is on. */
   drink(): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.master) return;
-    const now = ctx.currentTime;
-    for (const [i, semis] of [0, 7, 12, 16].entries()) {
-      const o = ctx.createOscillator();
-      o.type = 'sawtooth';
-      o.frequency.value = 82.4 * Math.pow(2, semis / 12) * (1 + (i - 1.5) * 0.0015);
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(300, now);
-      lp.frequency.linearRampToValueAtTime(1500, now + 0.7);
-      lp.frequency.linearRampToValueAtTime(400, now + 2.6);
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, now);
-      g.gain.linearRampToValueAtTime(0.085, now + 0.5);
-      g.gain.linearRampToValueAtTime(0.0001, now + 2.8);
-      o.connect(lp).connect(g).connect(this.master);
-      o.start(now);
-      o.stop(now + 3);
-    }
+    this.tone(420, 980, 0.12, 0.11);
+    this.tone(620, 1300, 0.08, 0.09, 'sine', 0.13);
+    this.music.drink();
   }
 
   fall(): void {
-    this.tone(420, 90, 0.18, 0.7, 'triangle');
+    this.burst(700, 0.8, 0.07, 0.22);
+    this.music.fall();
   }
 
   sprout(): void {
-    [0, 4, 7, 12].forEach((s, i) => this.tone(220 * Math.pow(2, s / 12), 220 * Math.pow(2, s / 12), 0.1, 0.22, 'triangle', i * 0.07));
+    this.tone(260, 420, 0.06, 0.16);
+    this.burst(2400, 1.2, 0.05, 0.12);
   }
 
   /** Beetle jaws opening: a dry rattle. */
@@ -218,18 +186,15 @@ export class Synth {
     this.tone(1900, 2600, 0.05, 0.12, 'sine', 0.05);
   }
 
+  /** The tip knocks on something it cannot grow through: a finger on a wooden door. */
   blocked(): void {
-    this.tone(140, 110, 0.06, 0.06, 'triangle');
+    this.tone(210, 120, 0.2, 0.07);
+    this.burst(620, 3, 0.14, 0.035);
+    this.tone(190, 110, 0.12, 0.07, 'sine', 0.11);
   }
 
-  /** The finale: a slow rising chord sequence. */
-  bloom(): void {
-    const chords = [
-      [0, 4, 7],
-      [5, 9, 12],
-      [7, 11, 14],
-      [12, 16, 19, 24],
-    ];
-    chords.forEach((ch, i) => ch.forEach((s) => this.tone(196 * Math.pow(2, s / 12), 196 * Math.pow(2, s / 12), 0.07, 2.4, 'triangle', i * 1.6)));
+  /** The tip has found its own way out. */
+  turned(): void {
+    this.burst(2600, 1, 0.06, 0.12);
   }
 }

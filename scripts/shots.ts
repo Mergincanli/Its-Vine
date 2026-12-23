@@ -1,133 +1,141 @@
-// Saves screenshots of the gallery, the opening, three moments of every beat and the finale
-// to shots/, by playing the full-run replay in a real browser. It also proves the replay
-// finishes in the built bundle, and checks for pure black or white pixels.
-//   npm run build && node scripts/shots.ts [--quick]
+// Saves screenshots to shots/ from the built game: the gallery, the opening, three moments of
+// every beat and the finale. It plays the full-run replay in a real browser, so it also proves
+// the replay finishes in the built bundle, and it looks for pure black or white pixels.
+//   npm run build && node scripts/shots.ts [part ...]
+// Parts: gallery opening beats check finale (default: all). They run side by side.
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { DEFAULT_CONFIG } from '../src/sim/config.ts';
+import { loadPhysics } from '../src/sim/physics.ts';
+import { unpackInputs, type Replay } from '../src/sim/replay.ts';
+import { Sim } from '../src/sim/sim.ts';
+import { houseLevel } from '../src/level/house.ts';
 import { serve } from './serve.ts';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
-const quick = process.argv.includes('--quick');
-const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? '';
+const ALL = ['gallery', 'opening', 'beats', 'check', 'finale'];
+const parts = process.argv.slice(2).filter((a) => ALL.includes(a));
+const want = parts.length ? parts : ALL;
 const W = 864;
 const H = 1080;
 mkdirSync('shots', { recursive: true });
-const { url, server } = await serve('dist');
-const browser = await chromium.launch();
-const report: Record<string, unknown> = {};
 
-async function open(suffix: string) {
+// Where each beat starts, from the headless sim: the browser then only has to be told where to stop.
+const replay = JSON.parse(readFileSync('replays/full.json', 'utf8')) as Replay;
+const sim = new Sim(await loadPhysics(), houseLevel(), DEFAULT_CONFIG);
+const starts = [0];
+let end = 0;
+for (const inp of unpackInputs(replay.data)) {
+  sim.step(inp);
+  while (starts.length <= sim.beat) starts.push(sim.tick);
+  if (sim.state === 'done' && !end) end = sim.tick;
+}
+starts.push(end);
+const stops = starts.slice(0, -1).flatMap((a, b) => [0.2, 0.55, 0.9].map((f, i) => ({ tick: Math.round(a + (starts[b + 1] - a) * f), name: `beat${b}-${i + 1}` })));
+
+const { url, server } = await serve('dist');
+const report: Record<string, unknown> = {};
+type Page = { evaluate: (js: string) => Promise<unknown>; screenshot: (o: object) => Promise<Buffer>; close: () => Promise<void>; reload: () => Promise<void> };
+
+async function open(suffix: string): Promise<{ page: Page; done: () => Promise<void> }> {
+  const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
   page.on('pageerror', (e: Error) => console.log('[pageerror]', String(e.stack ?? e).slice(0, 500)));
   await page.goto(`${url}/${suffix}`);
   await page.waitForFunction('window.__ready === true', undefined, { timeout: 90000 });
-  return page;
+  return { page, done: () => browser.close() };
 }
 
-/** Count pixels that are exactly black or white in a PNG, decoded in the page. */
-async function pureCount(page: { evaluate: (fn: string) => Promise<unknown> }, png: Buffer): Promise<{ black: number; white: number }> {
-  return (await page.evaluate(`(async () => {
-    const img = new Image();
-    img.src = 'data:image/png;base64,${png.toString('base64')}';
-    await img.decode();
-    const c = document.createElement('canvas');
-    c.width = img.width; c.height = img.height;
-    const x = c.getContext('2d');
-    x.drawImage(img, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height).data;
-    let black = 0, white = 0;
-    for (let i = 0; i < d.length; i += 4) {
-      if (d[i] === 0 && d[i + 1] === 0 && d[i + 2] === 0) black++;
-      else if (d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255) white++;
+/** Pixels that are exactly black or exactly white. */
+const pure = async (page: Page, png: Buffer) =>
+  (await page.evaluate(`(async () => {
+    const img = new Image(); img.src = 'data:image/png;base64,${png.toString('base64')}'; await img.decode();
+    const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data; let black = 0, white = 0; const at = [];
+    for (let i = 0; i < d.length; i += 4) { const s = d[i] + d[i + 1] + d[i + 2]; if (s !== 0 && s !== 765) continue; if (s) white++; else black++; if (at.length < 8) at.push([(i / 4) % c.width, Math.floor(i / 4 / c.width)]); }
+    return { black, white, at };
+  })()`)) as { black: number; white: number; at: number[][] };
+
+const jobs: Record<string, () => Promise<void>> = {
+  async gallery() {
+    const { page, done } = await open('?gallery=1');
+    const info = (await page.evaluate('({ count: window.__gallery.count, pages: window.__gallery.pages, keys: window.__gallery.keys })')) as { count: number; pages: number; keys: string[] };
+    report.galleryPieces = info.count;
+    // every piece in one key, then one page in each of the others
+    for (let pg = 0; pg < info.pages; pg++) {
+      await page.evaluate(`window.__gallery.show('teal', ${pg})`);
+      await page.screenshot({ path: `shots/gallery-teal-${pg}.png` });
     }
-    return { black, white };
-  })()`)) as { black: number; white: number };
-}
-
-if (!only || only === 'gallery') {
-  const page = await open('?gallery=1');
-  const info = (await page.evaluate('({ count: window.__gallery.count, pages: window.__gallery.pages, keys: window.__gallery.keys })')) as { count: number; pages: number; keys: string[] };
-  report.galleryPieces = info.count;
-  for (const key of quick ? ['teal'] : info.keys) {
-    for (let pg = 0; pg < (quick ? 1 : info.pages); pg++) {
-      await page.evaluate(`window.__gallery.show('${key}', ${pg})`);
-      await page.waitForTimeout(80);
-      await page.screenshot({ path: `shots/gallery-${key}-${pg}.png` });
+    for (const k of info.keys.filter((q) => q !== 'teal')) {
+      await page.evaluate(`window.__gallery.show('${k}', 1)`);
+      await page.screenshot({ path: `shots/gallery-${k}-1.png` });
     }
-  }
-  await page.close();
-  console.log('gallery:', info.count, 'pieces');
-}
+    await done();
+  },
+  async opening() {
+    const { page, done } = await open('?mute=1');
+    let at = 0;
+    for (const t of [1.7, 2.9, 5.2, 7.9, 10.6]) {
+      await page.evaluate(`window.__game.advance(${Math.round((t - at) * 60)})`);
+      at = t;
+      await page.screenshot({ path: `shots/opening-${t.toFixed(1)}s.png` });
+    }
+    await done();
+  },
+  async beats() {
+    const { page, done } = await open('?watch=1&mute=1');
+    let at = 0;
+    const max = { calls: 0, triangles: 0, bodies: 0 };
+    let sharp = 1;
+    for (const s of stops) {
+      const st = (await page.evaluate(`(() => { window.__game.advance(${s.tick - at}); return window.__game.stats(); })()`)) as typeof max & { quality: number };
+      sharp = Math.min(sharp, st.quality);
+      at = s.tick;
+      for (const k of Object.keys(max) as (keyof typeof max)[]) max[k] = Math.max(max[k], st[k]);
+      await page.screenshot({ path: `shots/${s.name}.png` });
+    }
+    if (sharp < 1) throw new Error(`frames were drawn at ${sharp} sharpness: the pictures are not to be trusted`);
+    report.max = max;
+    await done();
+  },
+  // The same moments with weather, sparkles and lamp cores marked, so any pure pixel left is a fault.
+  async check() {
+    const { page, done } = await open('?watch=1&mute=1&check=1');
+    let at = 0;
+    const found: Record<string, { black: number; white: number; at: number[][] }> = {};
+    for (const s of stops.filter((_, i) => i % 3 !== 0)) {
+      await page.evaluate(`window.__game.advance(${s.tick - at})`);
+      at = s.tick;
+      const r = await pure(page, await page.screenshot({}));
+      if (r.black + r.white > 0) found[s.name] = r;
+    }
+    report.pureBlackOrWhite = found;
+    await done();
+  },
+  async finale() {
+    const { page, done } = await open('?watch=1&mute=1');
+    const phase = await page.evaluate(`(() => { const g = window.__game; g.advance(${end + 30}); return g.phase(); })()`);
+    report.replayFinishesInBrowser = phase === 'finale';
+    for (const t of [4, 9, 13, 19]) {
+      await page.evaluate(`(() => { const g = window.__game; g.setPhaseTime(${t} - 2); g.advance(120); })()`);
+      await page.screenshot({ path: `shots/finale-${t}s.png` });
+    }
+    await done();
+  },
+};
 
-if (!only || only === 'opening') {
-  const page = await open('?mute=1');
-  for (const t of [0.9, 2.6, 5.2, 7.9, 10.6]) {
-    await page.evaluate(`window.__game.advance(${Math.round(t * 60)})`);
-    await page.screenshot({ path: `shots/opening-${t.toFixed(1)}s.png` });
-    await page.reload();
-    await page.waitForFunction('window.__ready === true', undefined, { timeout: 90000 });
-  }
-  await page.close();
-  console.log('opening done');
-}
-
-if (!only || only === 'beats') {
-  // pass 1: find where each beat starts and ends
-  let page = await open('?watch=1&mute=1');
-  const starts: number[] = [0];
-  let tick = 0;
-  let done = false;
-  while (!done && tick < 60 * 400) {
-    const st = (await page.evaluate('(() => { window.__game.advance(20); return window.__game.stats(); })()')) as { beat: number; phase: string };
-    tick += 20;
-    while (starts.length <= st.beat) starts.push(tick);
-    if (st.phase === 'finale') done = true;
-  }
-  report.replayFinishesInBrowser = done;
-  report.replayTicks = tick;
-  starts.push(tick);
-  console.log('replay in browser:', done ? 'finished' : 'DID NOT FINISH', 'ticks', tick, 'beat starts', starts.join(' '));
-  // the finale, continuing from the end of the run
-  for (const t of [4, 9, 14, 19]) {
-    await page.evaluate(`(() => { const g = window.__game; g.setPhaseTime(${t} - 1 / 60); g.advance(1); })()`);
-    await page.evaluate(`(() => { const g = window.__game; for (let i = 0; i < 30; i++) g.advance(1); })()`);
-    await page.screenshot({ path: `shots/finale-${t}s.png` });
-  }
-  await page.close();
-
-  // pass 2: three screenshots per beat, with the pure black/white check on each
-  page = await open('?watch=1&mute=1');
-  const checkPage = await open('?watch=1&mute=1&check=1');
-  const wants: { tick: number; name: string }[] = [];
-  for (let b = 0; b < starts.length - 1; b++) {
-    const a = starts[b];
-    const z = starts[b + 1];
-    for (const [i, f] of [0.2, 0.55, 0.9].entries()) wants.push({ tick: Math.round(a + (z - a) * f), name: `beat${b}-${i + 1}` });
-  }
-  let at = 0;
-  const pure: Record<string, { black: number; white: number }> = {};
-  let draws = 0;
-  for (const want of quick ? wants.filter((_, i) => i % 3 === 1) : wants) {
-    const n = want.tick - at;
-    at = want.tick;
-    const st = (await page.evaluate(`(() => { window.__game.advance(${n}); return window.__game.stats(); })()`)) as { calls: number; triangles: number; bodies: number };
-    draws = Math.max(draws, st.calls);
-    report.maxBodies = Math.max(Number(report.maxBodies ?? 0), st.bodies);
-    await page.screenshot({ path: `shots/${want.name}.png` });
-    await checkPage.evaluate(`window.__game.advance(${n})`);
-    const png = (await checkPage.screenshot({ clip: { x: (W - (H * 4) / 5) / 2, y: 0, width: (H * 4) / 5, height: H } })) as Buffer;
-    pure[want.name] = await pureCount(checkPage, png);
-  }
-  report.maxDrawCalls = draws;
-  report.pureBlackWhite = pure;
-  const bad = Object.entries(pure).filter(([, v]) => v.black + v.white > 0);
-  console.log('max draw calls', draws, ' max bodies', report.maxBodies);
-  console.log('pure black/white check:', bad.length === 0 ? 'none found' : `FOUND in ${bad.map(([k, v]) => `${k} (black ${v.black}, white ${v.white})`).join(', ')}`);
-  await page.close();
-  await checkPage.close();
-}
-
-writeFileSync('shots/report.json', JSON.stringify(report, null, 2));
-await browser.close();
+await Promise.all(want.map((p) => jobs[p]()));
 server.close();
+// Parts can be run separately: keep what the other parts measured, and nothing from older versions.
+const FIELDS = ['galleryPieces', 'replayFinishesInBrowser', 'max', 'pureBlackOrWhite'];
+let old: Record<string, unknown> = {};
+try {
+  old = JSON.parse(readFileSync('shots/report.json', 'utf8'));
+} catch {
+  /* first run */
+}
+const merged = Object.fromEntries(FIELDS.map((f) => [f, report[f] ?? old[f]]));
+writeFileSync('shots/report.json', JSON.stringify(merged, null, 2) + '\n');
+console.log(JSON.stringify(report));

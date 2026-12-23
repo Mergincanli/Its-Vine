@@ -8,6 +8,8 @@ export const OP_FILL = 0;
 export const OP_GRAD = 1;
 export const OP_LINE = 2;
 export const OP_RADIAL = 3;
+/** A ribbon given as its two edges: never triangulated, so it may overlap itself. */
+export const OP_STRIP = 4;
 
 /** Lettering on an object in the scene, drawn with a system serif by the renderer. */
 export interface TextOp {
@@ -44,6 +46,8 @@ export interface Op {
   part: number;
   /** Opacity 0..1 (used by light shapes only). */
   alpha: number;
+  /** Opacity at the far end of a gradient or the rim of a radial. */
+  alpha2: number;
 }
 
 export type Pts = number[];
@@ -143,7 +147,38 @@ export class Pen {
       lit: pv.on ? pv.lit : 0,
       part: pv.on ? pv.part : 0,
       alpha: this.alphaNow,
+      alpha2: this.alphaNow,
     });
+  }
+
+  /** A ribbon from its left and right edges (same number of points each). */
+  strip(left: Pts, right: Pts, tone: Tone): this {
+    if (left.length >= 4) this.op(OP_STRIP, [...this.tf(left), ...this.tf(right)], tone, 0, false, null);
+    return this;
+  }
+
+  /** Mist: one tone whose opacity runs from a0 at the axis start to a1 at its end. Air only. */
+  mist(pts: Pts, tone: number, ax: number, ay: number, bx: number, by: number, a0: number, a1: number): this {
+    this.grad(pts, tone, tone, ax, ay, bx, by);
+    const o = this.ops[this.ops.length - 1];
+    o.alpha = a0;
+    o.alpha2 = a1;
+    return this;
+  }
+
+  /** A soft round glow: one tone, fading to nothing at the rim. Light only. */
+  glow(cx: number, cy: number, r: number, tone: number, a: number, ry = r): this {
+    for (const [k, f] of [
+      [1, 0.35],
+      [0.55, 0.45],
+      [0.26, 0.6],
+    ]) {
+      this.radial(cx, cy, r * k, tone, tone, ry * k, 22);
+      const o = this.ops[this.ops.length - 1];
+      o.alpha = a * f;
+      o.alpha2 = 0;
+    }
+    return this;
   }
 
   /** A flat fill. */
@@ -351,6 +386,55 @@ export function soften(pts: Pts, levels = 2, closed = true): Pts {
     p = out;
   }
   return p;
+}
+
+/** A smooth closed curve through its points (Catmull-Rom): organic bodies, coats, clouds. */
+export function smooth(pts: Pts, closed = true, per = 6, tension = 0.5): Pts {
+  const n = pts.length / 2;
+  const out: number[] = [];
+  const at = (i: number): [number, number] => {
+    const k = closed ? ((i % n) + n) % n : Math.min(n - 1, Math.max(0, i));
+    return [pts[k * 2], pts[k * 2 + 1]];
+  };
+  const last = closed ? n : n - 1;
+  for (let i = 0; i < last; i++) {
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    for (let k = 0; k < per; k++) {
+      const t = k / per;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      for (let d = 0; d < 2; d++) {
+        const m1 = (p2[d] - p0[d]) * tension;
+        const m2 = (p3[d] - p1[d]) * tension;
+        out.push((2 * t3 - 3 * t2 + 1) * p1[d] + (t3 - 2 * t2 + t) * m1 + (-2 * t3 + 3 * t2) * p2[d] + (t3 - t2) * m2);
+      }
+    }
+  }
+  if (!closed) out.push(pts[n * 2 - 2], pts[n * 2 - 1]);
+  return out;
+}
+
+/** The two edges of a ribbon along a polyline, for Pen.strip. */
+export function edges(pts: Pts, width: number | ((u: number) => number)): { left: Pts; right: Pts } {
+  const n = pts.length / 2;
+  const left: number[] = [];
+  const right: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const i0 = Math.max(0, i - 1);
+    const i1 = Math.min(n - 1, i + 1);
+    let dx = pts[i1 * 2] - pts[i0 * 2];
+    let dy = pts[i1 * 2 + 1] - pts[i0 * 2 + 1];
+    const d = Math.hypot(dx, dy) || 1;
+    dx /= d;
+    dy /= d;
+    const w = (typeof width === 'number' ? width : width(n > 1 ? i / (n - 1) : 0)) / 2;
+    left.push(pts[i * 2] - dy * w, pts[i * 2 + 1] + dx * w);
+    right.push(pts[i * 2] + dy * w, pts[i * 2 + 1] - dx * w);
+  }
+  return { left, right };
 }
 
 /** A ribbon of even width along a polyline, as a closed polygon. */

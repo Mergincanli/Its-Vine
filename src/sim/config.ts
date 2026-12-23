@@ -36,6 +36,8 @@ export interface VineConfig {
   minLen: number;
   startMax: number;
   waterGain: number;
+  /** Seconds a walled-in tip waits before it backs out, and between the segments it gives up. */
+  backSec: number;
   /** Weak pull of the tip toward the lantern, in weights. */
   pull: number;
   /** Distance at which the pull reaches full strength. */
@@ -91,6 +93,7 @@ export const DEFAULT_CONFIG: VineConfig = {
   hover: 0.4,
   witherRate: 12,
   minLen: 3,
+  backSec: 0.18,
   startMax: 10,
   waterGain: 4,
   pull: 2.2,
