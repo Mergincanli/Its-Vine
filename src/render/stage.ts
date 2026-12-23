@@ -2,7 +2,6 @@
 // camera, with parallax layers, unlit palette-driven materials and the finish chain.
 
 import {
-  AdditiveBlending,
   BufferAttribute,
   CanvasTexture,
   LinearFilter,
@@ -11,6 +10,7 @@ import {
   Color,
   ColorManagement,
   CustomBlending,
+  DoubleSide,
   DynamicDrawUsage,
   Group,
   LinearSRGBColorSpace,
@@ -54,6 +54,7 @@ uniform float uHaze;
 uniform vec3 uHazeCol;
 uniform vec2 uTip;
 uniform vec4 uLights[${MAX_LIGHTS}];
+uniform int uCount;
 attribute vec2 aN;
 attribute vec4 aRole;
 attribute vec2 aPivot;
@@ -62,10 +63,17 @@ varying vec3 vCol;
 varying float vSide;
 varying float vHalf;
 varying float vAlpha;
+varying vec2 vW;
+// Foliage has a second set of the same four tones for when a light reaches it.
+vec3 tone(float r, float lit) {
+  int i = int(r + 0.5);
+  if (lit > 0.5 && i >= ${ROLE.leaf0} && i <= ${ROLE.leaf3}) i += ${ROLE.lit0 - ROLE.leaf0};
+  return uPal[i];
+}
 void main() {
   vec2 p = position.xy;
   vec2 n = aN;
-  vec3 col = mix(uPal[int(aRole.x + 0.5)], uPal[int(aRole.y + 0.5)], aRole.z / 255.0);
+  float lit = 0.0;
   float flags = aAnim.z;
   float sway = aAnim.x / 255.0;
   if (sway > 0.0 || flags > 0.5) {
@@ -81,12 +89,10 @@ void main() {
     n = R * n;
     vec2 wp = (modelMatrix * vec4(pv, 0.0, 1.0)).xy;
     if (mod(flags, 2.0) > 0.5) {
-      float L = 0.0;
-      for (int i = 0; i < ${MAX_LIGHTS}; i++) {
+      for (int i = 0; i < uCount; i++) {
         vec4 l = uLights[i];
-        L = max(L, step(distance(wp, l.xy), l.z) * l.w);
+        lit = max(lit, step(distance(wp, l.xy), l.z) * l.w);
       }
-      col = mix(col, uPal[${ROLE.lit}], L);
     }
     if (flags > 1.5) {
       vec2 d = wp - uTip;
@@ -95,6 +101,8 @@ void main() {
     }
     p = pv + rel;
   }
+  vec3 col = mix(tone(aRole.x, lit), tone(aRole.y, lit), aRole.z / 255.0);
+  vW = (modelMatrix * vec4(p, 0.0, 1.0)).xy;
   float code = aRole.w;
   if (code > 0.5) {
     float side = code > 127.5 ? -1.0 : 1.0;
@@ -113,15 +121,35 @@ void main() {
 }`;
 
 const FRAG = /* glsl */ `
+uniform vec3 uPal[${ROLE_COUNT}];
+uniform vec4 uLights[${MAX_LIGHTS}];
+uniform int uCount;
 uniform float uPx;
 uniform float uFade;
+uniform float uStep;
 varying vec3 vCol;
 varying float vSide;
 varying float vHalf;
 varying float vAlpha;
+varying vec2 vW;
 void main() {
+  vec3 c = vCol;
+  // Light on a surface is flat and hard-edged: two steps of a lighter tone. It lifts the
+  // fills and leaves the drawing's lines alone.
+  if (uStep > 0.0 && vHalf > 999.0) {
+    float L = 0.0;
+    for (int i = 0; i < uCount; i++) {
+      vec4 l = uLights[i];
+      float d = distance(vW, l.xy);
+      L = max(L, (d < l.z ? 1.0 : d < l.z * 1.55 ? 0.45 : 0.0) * l.w);
+    }
+    // Lift, never replace: a red door in the light is a brighter red. Pale things are already lit.
+    float room = 1.0 - smoothstep(0.42, 0.72, dot(c, vec3(0.299, 0.587, 0.114)));
+    vec3 g = max(uPal[${ROLE.glow}] - uPal[${ROLE.wall1}], vec3(0.0));
+    c = mix(c, c * 1.42 + g * 0.42, L * uStep * room);
+  }
   float a = clamp((vHalf - abs(vSide)) / uPx + 0.5, 0.0, 1.0) * vAlpha * uFade;
-  gl_FragColor = vec4(vCol * a, a);
+  gl_FragColor = vec4(c * a, a);
 }`;
 
 const SKY_FRAG = /* glsl */ `
@@ -155,7 +183,7 @@ void main() {
   // vCol.a > 1 selects a horizontal glare streak instead of a round halo.
   float a = vCol.a > 1.5 ? pow(clamp(1.0 - abs(vUv.x), 0.0, 1.0), 2.0) * pow(clamp(1.0 - abs(vUv.y), 0.0, 1.0), 6.0) * (vCol.a - 2.0)
                          : f * f * (0.55 + 0.45 * f) * vCol.a;
-  gl_FragColor = vec4(vCol.rgb * a, 1.0);
+  gl_FragColor = vec4(vCol.rgb * a, a * 0.72);
 }`;
 
 const TEXT_FRAG = /* glsl */ `
@@ -173,11 +201,60 @@ void main() {
 /** Lettering is drawn with a system serif. */
 export const SERIF = 'Georgia, "Times New Roman", "Liberation Serif", "DejaVu Serif", serif';
 
+/**
+ * The wet street: everything above the kerb line, mirrored below it, darkened, smeared far
+ * more across than down, rippled, and crossed by thin horizontal lines.
+ */
+const WET = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uGround: { value: 0 },
+    uH: { value: STAGE_H },
+    uWet: { value: 0 },
+    uTime: { value: 0 },
+    uDark: { value: new Color(0, 0, 0) },
+    uLineCol: { value: new Color(0, 0, 0) },
+  },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+uniform sampler2D tDiffuse;
+uniform float uGround;
+uniform float uH;
+uniform float uWet;
+uniform float uTime;
+uniform vec3 uDark;
+uniform vec3 uLineCol;
+varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(tDiffuse, vUv);
+  float d = uGround - vUv.y;
+  if (uWet < 0.01 || d < 0.0) { gl_FragColor = c; return; }
+  float wy = d * uH;
+  float wave = (sin(wy * 21.0 + uTime * 1.5 + sin(vUv.x * 17.0) * 0.8) + 0.5 * sin(wy * 53.0 - uTime * 2.1)) * (0.0012 + 0.0042 * wy);
+  vec3 s = vec3(0.0);
+  float w = 0.0;
+  for (int i = -5; i <= 5; i++) {
+    float f = float(i);
+    float k = 1.0 - abs(f) / 6.5;
+    vec2 p = vec2(vUv.x + wave + f * 0.0045 * (0.35 + wy), uGround + d * 1.75 + 0.003 + mod(f * f, 3.0) * 0.0016);
+    s += texture2D(tDiffuse, clamp(p, 0.001, 0.999)).rgb * k;
+    w += k;
+  }
+  s /= w;
+  s = mix(uDark, s, 0.84 - 0.26 * clamp(wy / 1.6, 0.0, 1.0));
+  float ln = step(0.84, fract(wy * 6.6 + 0.22 * sin(vUv.x * 11.0 + 1.3)));
+  s = mix(s, uLineCol, ln * 0.3);
+  // a dark lip under the kerb
+  s = mix(uDark, s, smoothstep(0.0, 0.05, wy) * 0.6 + 0.4);
+  gl_FragColor = vec4(mix(c.rgb, s, uWet), 1.0);
+}`,
+};
+
 const FINISH = {
   uniforms: {
     tDiffuse: { value: null },
     uRes: { value: new Vector2(1, 1) },
-    uFringe: { value: 1.25 },
+    uFringe: { value: 1.1 },
     uGrain: { value: 4 / 255 },
     uSeed: { value: 0 },
     uFade: { value: 0 },
@@ -199,7 +276,7 @@ float hash(vec2 p) {
   return fract((q.x + q.y) * q.z);
 }
 void main() {
-  vec2 px = vec2(uFringe, 0.0) / uRes;
+  vec2 px = vec2(uFringe * 0.5, 0.0) / uRes;
   // Red and cyan fringes: the red channel one way, green and blue the other.
   float r = texture2D(tDiffuse, vUv + px).r;
   vec2 gb = texture2D(tDiffuse, vUv - px).gb;
@@ -208,8 +285,6 @@ void main() {
   // Luminance grain, kept off the extremes so darks never hit pure black.
   c += g * 2.0 * uGrain * smoothstep(0.0, 0.08, dot(c, vec3(0.299, 0.587, 0.114)) + 0.03);
   c = mix(c, uFadeCol, uFade);
-  // Light may bloom, but nothing clips: no pure white and no pure black leaves the frame.
-  c = clamp(c, vec3(2.0 / 255.0), vec3(252.0 / 255.0));
   gl_FragColor = vec4(c, 1.0);
 }`,
 };
@@ -229,6 +304,10 @@ export interface LayerSpec {
   lineFade?: number;
   /** 0..1: how far every colour is pulled toward the haze colour. */
   haze?: number;
+  /** 0..1: how strongly stepped light shows on this layer. */
+  step?: number;
+  /** Drawn after the wet street, so the street never covers it. */
+  front?: boolean;
 }
 
 export const DEFAULT_LAYERS: LayerSpec[] = [
@@ -278,12 +357,14 @@ export class Stage {
   readonly renderer: WebGLRenderer;
   readonly canvas: HTMLCanvasElement;
   readonly scene = new Scene();
+  readonly frontScene = new Scene();
   readonly overlay = new Scene();
   readonly camera = new OrthographicCamera(-6, 6, 7.5, -7.5, -10, 10);
   readonly overlayCam = new OrthographicCamera(-6, 6, 7.5, -7.5, -10, 10);
   readonly composer: EffectComposer;
   readonly bloom: UnrealBloomPass;
   readonly finish: ShaderPass;
+  readonly wet: ShaderPass;
   /** The blended palette every material reads. */
   readonly pal: Palette = new Float32Array(ROLE_COUNT * 3);
   readonly view = { x: 6, y: 6, zoom: 1 };
@@ -295,7 +376,10 @@ export class Stage {
     uTime: { value: 0 },
     uTip: { value: new Vector2(1e4, 1e4) },
     uLights: { value: new Float32Array(MAX_LIGHTS * 4) },
+    uCount: { value: 0 },
   };
+  /** World height of the kerb line the wet street mirrors about. */
+  groundY = -0.3;
   time = 0;
   width = 0;
   height = 0;
@@ -344,13 +428,13 @@ export class Stage {
 
     layers.forEach((spec, i) => {
       const group = new Group();
-      this.scene.add(group);
+      (spec.front ? this.frontScene : this.scene).add(group);
       this.layers.set(spec.name, {
         name: spec.name,
         group,
         parallax: spec.parallax,
         order: (i + 1) * 100,
-        material: this.makeMaterial(spec.lineFade ?? 0, spec.haze ?? 0),
+        material: this.makeMaterial(spec.lineFade ?? 0, spec.haze ?? 0, spec.step ?? 0),
       });
     });
 
@@ -373,7 +457,11 @@ export class Stage {
       new ShaderMaterial({
         vertexShader: HALO_VERT,
         fragmentShader: HALO_FRAG,
-        blending: AdditiveBlending,
+        blending: CustomBlending,
+        blendSrc: OneFactor,
+        blendDst: OneMinusSrcAlphaFactor,
+        blendSrcAlpha: OneFactor,
+        blendDstAlpha: OneMinusSrcAlphaFactor,
         depthTest: false,
         depthWrite: false,
         transparent: true,
@@ -388,8 +476,14 @@ export class Stage {
     const target = new WebGLRenderTarget(4, 4, { samples: 4, type: UnsignedByteType, depthBuffer: false });
     this.composer = new EffectComposer(this.renderer, target);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.wet = new ShaderPass(WET);
+    this.composer.addPass(this.wet);
+    const front = new RenderPass(this.frontScene, this.camera);
+    front.clear = false;
+    front.clearDepth = false;
+    this.composer.addPass(front);
     // High threshold, low strength: only lamp cores, panes and the lantern glow.
-    this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.26, 0.55, 0.82);
+    this.bloom = new UnrealBloomPass(new Vector2(256, 256), 0.11, 0.45, 0.93);
     this.composer.addPass(this.bloom);
     const over = new RenderPass(this.overlay, this.overlayCam);
     over.clear = false;
@@ -401,7 +495,7 @@ export class Stage {
     this.resize();
   }
 
-  makeMaterial(lineFade: number, haze: number): ShaderMaterial {
+  makeMaterial(lineFade: number, haze: number, step = 0): ShaderMaterial {
     return new ShaderMaterial({
       uniforms: {
         ...this.shared,
@@ -409,9 +503,11 @@ export class Stage {
         uHaze: { value: haze },
         uHazeCol: { value: new Color(0, 0, 0) },
         uFade: { value: 1 },
+        uStep: { value: step },
       },
       vertexShader: VERT,
       fragmentShader: FRAG,
+      side: DoubleSide,
       depthTest: false,
       depthWrite: false,
       transparent: true,
@@ -436,6 +532,11 @@ export class Stage {
     mesh.renderOrder = l.order + sub;
     l.group.add(mesh);
     return mesh;
+  }
+
+  /** Add several display lists in order, each its own mesh, so off-screen ones are culled. */
+  addClusters(layerName: string, pens: Pen[], sub = 0): Mesh[] {
+    return pens.filter((p) => p.ops.length > 0).map((p, i) => this.addStatic(layerName, p.ops, sub + i * 0.01));
   }
 
   /** Lettering on objects in the scene: each string becomes a small canvas texture. */
@@ -527,6 +628,7 @@ export class Stage {
   setLights(lights: { x: number; y: number; r: number; s: number }[]): void {
     const u = this.shared.uLights.value;
     u.fill(0);
+    this.shared.uCount.value = Math.min(MAX_LIGHTS, lights.length);
     for (let i = 0; i < Math.min(MAX_LIGHTS, lights.length); i++) {
       u[i * 4] = lights[i].x;
       u[i * 4 + 1] = lights[i].y;
@@ -535,7 +637,10 @@ export class Stage {
     }
   }
 
-  resize(w = window.innerWidth, h = window.innerHeight, pixelRatio = Math.min(window.devicePixelRatio || 1, 2)): void {
+  /** 1 at full sharpness; steps down on machines that cannot hold the frame rate. */
+  quality = 1;
+
+  resize(w = window.innerWidth, h = window.innerHeight, pixelRatio = Math.min(window.devicePixelRatio || 1, 2) * this.quality): void {
     // The largest 4:5 frame that fits, as tall as the window when it can be.
     let sh = h;
     let sw = Math.round((sh * STAGE_W) / STAGE_H);
@@ -584,7 +689,7 @@ export class Stage {
     this.shared.uPx.value = px;
     this.shared.uLine.value = Math.max((STAGE_W * zoom * LINE_FRAC) / 2, px * 0.6);
     this.shared.uTime.value = this.time;
-    const haze = roleColor(this.pal, ROLE.sky1);
+    const haze = roleColor(this.pal, ROLE.sky2);
     for (const l of this.layers.values()) {
       l.group.position.set(x * (1 - l.parallax), y * (1 - l.parallax), 0);
       (l.material.uniforms.uHazeCol.value as Color).setRGB(haze[0], haze[1], haze[2]);
@@ -621,6 +726,15 @@ export class Stage {
       this.finish.uniforms.uSeed.value = (this.finish.uniforms.uSeed.value + 1) % 997;
     }
     const dark = roleColor(this.pal, ROLE.dark);
+    const g0 = roleColor(this.pal, ROLE.ground0);
+    const g1 = roleColor(this.pal, ROLE.ground1);
+    const wu = this.wet.uniforms;
+    (wu.uDark.value as Color).setRGB(g0[0], g0[1], g0[2]);
+    (wu.uLineCol.value as Color).setRGB(g1[0], g1[1], g1[2]);
+    wu.uH.value = STAGE_H * zoom;
+    wu.uGround.value = 0.5 + (this.groundY - y) / (STAGE_H * zoom);
+    wu.uTime.value = this.time;
+    this.wet.enabled = (wu.uWet.value as number) > 0.01 && (wu.uGround.value as number) > 0;
     this.renderer.setClearColor(new Color(dark[0], dark[1], dark[2]), 1);
     (this.finish.uniforms.uFadeCol.value as Color).setRGB(dark[0], dark[1], dark[2]);
     document.body.style.background = toHex(dark);

@@ -1,329 +1,205 @@
-// Foliage kit pieces.
-import { drawCurl, drawRose } from '../curl.ts';
-import { drawLance, foliageMass, waveRow } from '../foliage.ts';
-import { ROLE as R } from '../palette.ts';
-import { rng } from '../pen.ts';
+// Foliage kit pieces, all grown from the lock.
+import { rose, scroll } from '../curl.ts';
+import { drawLock, ivy, leaf, mass, puff, softInk, sprig } from '../locks.ts';
+import { ROLE as R, type Tone } from '../palette.ts';
+import { edges, rng, smooth, type Pen, type Pts } from '../pen.ts';
+import { ember } from './light.ts';
 import { defKit } from './index.ts';
 
-defKit({
-  id: 'curl',
-  group: 'foliage',
-  w: 2.6,
-  h: 1.3,
-  draw(pen) {
-    drawCurl(pen, -0.8, 0.6, 0.5, 0, 1, R.leaf2, { turns: 0.8, inner: 1, taper: 0.3 });
-    drawCurl(pen, 0.05, 0.6, 0.5, 0, 1, R.leaf3, { turns: 1, inner: 2 });
-    drawCurl(pen, 0.9, 0.6, 0.5, 0, -1, R.leaf1, { turns: 1.25, inner: 1, taper: 0.9 });
-  },
-});
+defKit({ id: 'lock', group: 'foliage', w: 3, h: 1.6, draw: (pen) => [0, 1, 2].forEach((i) => drawLock(pen, -0.9 + i * 0.9, 0.1, 1.3, 1.57, i % 2 ? -1 : 1, [R.leaf1, R.leaf2, R.leaf3][i], { bend: 0.3 + i * 0.3, curl: 0.5 + i * 0.3, hairs: 4 })) });
+defKit({ id: 'puff', group: 'foliage', w: 2.8, h: 2.2, draw: (pen) => puff(pen, 0, 1.1, 1.2, 1, { seed: 3, sprigs: 0.6, sway: 0.4, lit: true }) });
+defKit({ id: 'crown', group: 'foliage', w: 4.6, h: 3.4, draw: (pen) => mass(pen, 0, 1.7, 4.4, 3.2, { seed: 9, size: 0.95, sprigs: 0.5, sway: 0.4, lit: true }) });
+defKit({ id: 'leaf', group: 'foliage', w: 1.6, h: 1.3, draw: (pen) => (leaf(pen, -0.3, 0.1, 1.1, 1.75, R.leaf2), leaf(pen, 0.3, 0.1, 0.9, 1.2, R.leaf3)) });
+defKit({ id: 'sprig', group: 'foliage', w: 1.6, h: 1.6, draw: (pen) => sprig(pen, 0, 0.1, 1.3, 1.57, R.leaf3, 3, 4) });
+defKit({ id: 'ivy', group: 'foliage', w: 1.4, h: 2.6, draw: (pen) => ivy(pen, [0.1, 2.5, -0.1, 1.7, 0.15, 0.9, 0, 0.1], 0.6, { seed: 2 }) });
 
-defKit({
-  id: 'lobe-mass',
-  group: 'foliage',
-  w: 3,
-  h: 2.4,
-  sample: { seed: 11, w: 2.6, h: 2, lobe: 0.28 },
-  draw(pen, o) {
-    foliageMass(pen, 0, o.h / 2 + 0.2, { seed: o.seed, w: o.w, h: o.h, lobe: o.lobe, sway: o.sway ?? 0.5, lit: true, tones: o.tones });
-  },
-});
-
-defKit({
-  id: 'lance-leaf',
-  group: 'foliage',
-  w: 1.2,
-  h: 1.4,
-  draw(pen) {
-    drawLance(pen, -0.3, 0.1, 1.1, 0.15, R.leaf2, 0.3);
-    drawLance(pen, 0.2, 0.1, 0.8, -0.5, R.leaf3, 0.22);
-  },
-});
-
-function spray(points: number) {
-  return (pen: import('../pen.ts').Pen) => {
-    pen.line([0, 0, 0, 0.55]);
-    for (let i = 0; i < points; i++) {
-      const a = ((i + 0.5) / points - 0.5) * Math.PI * 1.5;
-      drawLance(pen, 0, 0.55, 0.62 - Math.abs(a) * 0.08, a, i % 2 ? R.leaf2 : R.leaf3, 0.16);
-    }
-  };
+/** Tall grass: blades that bow over, some into hooks. */
+export function grass(pen: Pen, x0: number, x1: number, y: number, h: number, seed: number, tones: Tone[] = [R.leaf1, R.leaf2, R.leaf3]): void {
+  const rnd = rng(seed * 41 + 2);
+  const n = Math.round((x1 - x0) / 0.075);
+  for (let i = 0; i < n; i++) {
+    const x = x0 + (i / n) * (x1 - x0) + rnd() * 0.05;
+    const l = h * (0.5 + rnd() * 0.6);
+    const d = Math.PI / 2 + (rnd() - 0.5) * 0.7;
+    pen.anim(x, y, 0.55, rnd(), 1);
+    drawLock(pen, x, y - 0.03, l, d, d < Math.PI / 2 ? 1 : -1, tones[Math.floor(rnd() * tones.length)], { hairs: 0, fat: 0.13, curl: rnd() < 0.3 ? 0.6 : 0.2, bend: 0.4 });
+  }
+  pen.still();
 }
+defKit({ id: 'grass', group: 'foliage', w: 2.4, h: 1, draw: (pen) => grass(pen, -1, 1, 0.05, 0.75, 3) });
 
-defKit({ id: 'leaf-spray-6', group: 'foliage', w: 1.5, h: 1.4, draw: spray(6) });
-defKit({ id: 'leaf-spray-8', group: 'foliage', w: 1.5, h: 1.4, draw: spray(8) });
+/** A clipped hedge whose top breaks like a wave. */
+export function hedge(pen: Pen, x0: number, x1: number, y: number, h: number, seed: number, o: { lit?: boolean; part?: boolean; tones?: Tone[] } = {}): void {
+  const rnd = rng(seed * 59 + 4);
+  const n = Math.max(2, Math.round((x1 - x0) / (h * 0.62)));
+  const order = Array.from({ length: n }, (_, i) => i).sort(() => rnd() - 0.5);
+  for (const i of order) {
+    const x = x0 + ((i + 0.5) / n) * (x1 - x0);
+    puff(pen, x, y + h * (0.46 + rnd() * 0.12), h * (0.5 + rnd() * 0.12), h * (0.46 + rnd() * 0.12), { seed: seed * 13 + i, lock: h * 0.36, sprigs: 0.35, sway: 0.35, lit: o.lit ?? true, part: o.part, tones: o.tones });
+  }
+}
+defKit({ id: 'hedge', group: 'foliage', w: 3.2, h: 1.3, draw: (pen) => hedge(pen, -1.4, 1.4, 0.05, 1, 5) });
 
+/** A tall columnar tree. */
 defKit({
-  id: 'grass',
-  group: 'foliage',
-  w: 2,
-  h: 0.9,
-  sample: { w: 1.7, seed: 3 },
-  draw(pen, o) {
-    const rnd = rng(o.seed);
-    const n = Math.round(o.w * 9);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1) - 0.5) * o.w + (rnd() - 0.5) * 0.06;
-      const h = 0.3 + rnd() * 0.45;
-      const lean = (rnd() - 0.5) * 0.5;
-      pen.anim(x, 0, 0.6, rnd());
-      pen.shape([x - 0.035, 0, x + 0.035, 0, x + lean * h * 0.6 + 0.012, h * 0.7, x + lean * h, h], rnd() > 0.5 ? R.leaf2 : R.leaf3);
-    }
-    pen.still();
-  },
-});
-
-defKit({
-  id: 'columnar-tree',
+  id: 'poplar',
   group: 'foliage',
   w: 1.6,
-  h: 4.4,
-  sample: { h: 4, w: 1.1, seed: 5 },
-  draw(pen, o) {
-    pen.shape([-0.07, 0, 0.07, 0, 0.05, o.h * 0.3, -0.05, o.h * 0.3], R.wall0);
-    foliageMass(pen, 0, o.h * 0.58, { seed: o.seed, w: o.w, h: o.h * 0.84, lobe: 0.2, form: 'column', sway: 0.35, leaves: 0.5 });
+  h: 4.6,
+  draw(pen) {
+    pen.shape([-0.07, 0, 0.07, 0, 0.05, 1, -0.05, 1], R.warm1);
+    for (let i = 6; i >= 0; i--) {
+      const u = i / 6;
+      puff(pen, 0, 0.9 + u * 3.1, 0.3 + 0.32 * Math.sin(Math.PI * Math.min(1, (1 - u) * 0.8 + 0.2)), 0.44, { seed: 40 + i, lock: 0.36, sprigs: 0.2, shade: 0.6 - (1 - u) * 1.1, sway: 0.3, lit: true });
+    }
   },
 });
 
-/** A limb as a tapered ribbon with crescent highlights on its upper side. */
-function limb(pen: import('../pen.ts').Pen, x0: number, y0: number, x1: number, y1: number, w0: number, w1: number, tone: number): void {
-  const dx = x1 - x0;
-  const dy = y1 - y0;
-  const d = Math.hypot(dx, dy) || 1;
-  const nx = -dy / d;
-  const ny = dx / d;
-  pen.shape([x0 - nx * w0, y0 - ny * w0, x1 - nx * w1, y1 - ny * w1, x1 + nx * w1, y1 + ny * w1, x0 + nx * w0, y0 + ny * w0], tone);
-  // crescents on the side that faces up
-  const up = ny > 0 ? 1 : -1;
-  const n = Math.max(1, Math.floor(d / 0.32));
-  for (let i = 0; i < n; i++) {
-    const t = (i + 0.5) / n;
-    const w = w0 + (w1 - w0) * t;
-    const cx = x0 + dx * t + nx * up * w * 0.45;
-    const cy = y0 + dy * t + ny * up * w * 0.45;
-    const l = Math.min(0.11, d / n / 2.6);
-    pen.fill(
-      [cx - (dx / d) * l, cy - (dy / d) * l, cx + nx * up * w * 0.42, cy + ny * up * w * 0.42, cx + (dx / d) * l, cy + (dy / d) * l, cx + nx * up * w * 0.12, cy + ny * up * w * 0.12],
-      R.trim1,
-    );
+/** A limb with grain lines, and a lit upper edge drawn as crescents. */
+export function limb(pen: Pen, path: Pts, w0: number, w1: number, tone: Tone, seed = 1, light: Tone = R.trim1): void {
+  const pts = smooth(path, false, 6);
+  const wd = (u: number) => w0 + (w1 - w0) * Math.pow(u, 0.85);
+  const e = edges(pts, wd);
+  pen.strip(e.left, e.right, tone);
+  const n = pts.length / 2;
+  const rnd = rng(seed * 151 + 1);
+  // the side facing up catches the light
+  const up = pts[pts.length - 2] >= pts[0] ? 1 : -1;
+  const hi = edges(pts, (u) => wd(u) * 0.86);
+  const lo = edges(pts, (u) => wd(u) * 0.5);
+  const A = up > 0 ? hi.left : hi.right;
+  const B = up > 0 ? lo.left : lo.right;
+  for (let i = 1; i < n - 5; i += 6) {
+    const p: number[] = [];
+    for (let k = 0; k <= 4; k++) p.push(A[(i + k) * 2], A[(i + k) * 2 + 1]);
+    const m = i + 2;
+    p.push(B[m * 2], B[m * 2 + 1]);
+    pen.fill(p, light);
   }
+  for (let k = 0; k < 3; k++) {
+    const f = -0.4 + k * 0.4;
+    const g = edges(pts, (u) => wd(u) * Math.abs(f));
+    const s = f < 0 ? g.right : g.left;
+    const a = Math.floor(rnd() * n * 0.3);
+    pen.line(s.slice(a * 2, Math.floor(n * (0.6 + rnd() * 0.35)) * 2), false, 0.8, softInk(tone, 0.35));
+  }
+  const back: number[] = [];
+  for (let i = e.right.length - 2; i >= 0; i -= 2) back.push(e.right[i], e.right[i + 1]);
+  pen.line([...e.left, ...back], false, 1.1);
 }
 
 defKit({
   id: 'bare-tree',
   group: 'foliage',
   w: 3,
-  h: 4,
-  sample: { h: 3.6, seed: 2 },
-  draw(pen, o) {
-    const rnd = rng(o.seed);
-    const grow = (x: number, y: number, a: number, len: number, w: number, depth: number) => {
-      const x1 = x + Math.cos(a) * len;
-      const y1 = y + Math.sin(a) * len;
-      limb(pen, x, y, x1, y1, w, w * 0.62, R.trim0);
-      if (depth <= 0) return;
-      const spread = 0.42 + rnd() * 0.3;
-      grow(x1, y1, a + spread, len * (0.66 + rnd() * 0.1), w * 0.62, depth - 1);
-      grow(x1, y1, a - spread * (0.7 + rnd() * 0.5), len * (0.66 + rnd() * 0.1), w * 0.62, depth - 1);
+  h: 3.6,
+  draw(pen) {
+    const rnd = rng(6);
+    const grow = (x: number, y: number, a: number, l: number, w: number, d: number): void => {
+      const b = a + (rnd() - 0.5) * 0.5;
+      const mx = x + Math.cos(a) * l * 0.5;
+      const my = y + Math.sin(a) * l * 0.5;
+      const ex = mx + Math.cos(b) * l * 0.5;
+      const ey = my + Math.sin(b) * l * 0.5;
+      if (d > 0) {
+        grow(ex, ey, b + 0.35 + rnd() * 0.3, l * 0.72, w * 0.6, d - 1);
+        grow(ex, ey, b - 0.4 - rnd() * 0.3, l * 0.72, w * 0.6, d - 1);
+      } else pen.line(scroll(ex, ey, b, 0.22, rnd() < 0.5 ? 1 : -1, 1), false, 1.2);
+      limb(pen, [x, y, mx, my, ex, ey], w, w * 0.62, R.trim0, d);
     };
-    grow(0, 0, Math.PI / 2, o.h * 0.36, 0.13, 3);
+    grow(0, 0, 1.6, 1.15, 0.2, 3);
   },
 });
 
-defKit({
-  id: 'braided-trunk',
-  group: 'foliage',
-  w: 1.2,
-  h: 3.2,
-  sample: { h: 3, w: 0.55 },
-  draw(pen, o) {
-    // strands striped brown, red, gold and grey, crossing like a plait
-    const tones = [R.warm1, R.red, R.lit, R.far2, R.warm0];
-    const strands = 5;
-    const n = 26;
-    pen.shape([-o.w / 2, 0, o.w / 2, 0, o.w * 0.4, o.h, -o.w * 0.4, o.h], R.warm1);
-    for (let s = 0; s < strands; s++) {
-      const left: number[] = [];
-      const right: number[] = [];
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const wd = o.w * (0.5 - 0.1 * t);
-        const ph = t * Math.PI * 3.2 + (s / strands) * Math.PI * 2;
-        const c = Math.sin(ph) * wd * 0.72;
-        const hw = wd * 0.17 * (0.6 + 0.4 * Math.abs(Math.cos(ph)));
-        left.push(c - hw, t * o.h);
-        right.push(c + hw, t * o.h);
-      }
-      const back: number[] = [];
-      for (let i = right.length - 2; i >= 0; i -= 2) back.push(right[i], right[i + 1]);
-      pen.shape([...left, ...back], tones[s % tones.length]);
+/** A braided trunk: strands of brown, red, gold and grey that cross and re-cross. */
+export function braid(pen: Pen, x: number, y0: number, y1: number, w: number, tones: Tone[] = [R.trim0, R.warm0, R.trim1, R.warm1, R.trim0], turns = 0): void {
+  const h = y1 - y0;
+  const k = turns || h * 0.32;
+  const strands = tones.length;
+  const n = Math.round(h * 9);
+  const at = (s: number, t: number) => {
+    const flare = 1 + 1.1 * Math.pow(1 - t, 6);
+    return Math.sin(t * Math.PI * k + (s / strands) * Math.PI * 2) * w * 0.34 * flare;
+  };
+  const depth = (s: number, t: number) => Math.cos(t * Math.PI * k + (s / strands) * Math.PI * 2);
+  // short overlapping lengths, drawn back to front
+  const parts: { s: number; i: number; z: number }[] = [];
+  const step = 5;
+  for (let s = 0; s < strands; s++) for (let i = 0; i < n; i += step) parts.push({ s, i, z: depth(s, (i + step / 2) / n) });
+  parts.sort((a, b) => a.z - b.z);
+  for (const p of parts) {
+    const c: number[] = [];
+    for (let i = p.i - 1; i <= p.i + step + 1; i++) {
+      const t = Math.max(0, Math.min(1, i / n));
+      c.push(x + at(p.s, t), y0 + t * h);
     }
-  },
-});
+    const e = edges(c, w * 0.42);
+    pen.strip(e.left, e.right, tones[p.s]);
+    pen.line(e.left, false, 1.05).line(e.right, false, 1.05);
+    const g = edges(c, w * 0.16);
+    pen.line(g.left, false, 0.8, softInk(tones[p.s], 0.4)).line(g.right, false, 0.8, softInk(tones[p.s], 0.4));
+  }
+}
+defKit({ id: 'braided-trunk', group: 'foliage', w: 1.6, h: 3.6, draw: (pen) => braid(pen, 0, 0, 3.4, 0.7) });
 
-defKit({
-  id: 'gold-strands',
-  group: 'foliage',
-  w: 2,
-  h: 2.2,
-  sample: { w: 1.6, h: 1.9, seed: 9 },
-  draw(pen, o) {
-    const rnd = rng(o.seed);
-    const n = Math.round(o.w * 7);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1) - 0.5) * o.w;
-      const len = o.h * (0.45 + rnd() * 0.55);
-      pen.anim(x, o.h, 0.9, rnd(), 1);
-      const pts: number[] = [];
-      for (let k = 0; k <= 8; k++) {
-        const t = k / 8;
-        pts.push(x + Math.sin(t * 3 + i) * 0.035, o.h - t * len);
-      }
-      pen.line(pts, false, 1, R.lit);
-      for (let k = 2; k <= 8; k += 2) {
-        const t = k / 8;
-        drawLance(pen, x + Math.sin(t * 3 + i) * 0.035, o.h - t * len, 0.14, Math.PI + (k % 4 ? 0.7 : -0.7), R.lit, 0.06);
-      }
+/** Hanging gold strands. */
+export function strands(pen: Pen, x0: number, x1: number, y: number, h: number, seed: number, tone: Tone = R.leaf3): void {
+  const rnd = rng(seed * 17 + 5);
+  const n = Math.max(2, Math.round((x1 - x0) / 0.22));
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((i + rnd() * 0.6) / n) * (x1 - x0);
+    const l = h * (0.35 + rnd() * 0.65);
+    const b = (rnd() - 0.5) * 0.16;
+    pen.anim(x, y, 0.8, rnd(), 1);
+    const p = smooth([x, y, x + b, y - l * 0.5, x, y - l], false, 5);
+    pen.line(p, false, 1);
+    const m = Math.round(l / 0.15);
+    for (let k = 1; k <= m; k++) {
+      const q = Math.min(p.length / 2 - 1, Math.round((k / m) * (p.length / 2 - 1)));
+      leaf(pen, p[q * 2], p[q * 2 + 1], 0.15, -Math.PI / 2 + (k % 2 ? 0.7 : -0.7), tone, 0.44, 1, false);
     }
-    pen.still();
-  },
-});
+  }
+  pen.still();
+}
+defKit({ id: 'strands', group: 'foliage', w: 2.2, h: 2.2, draw: (pen) => strands(pen, -0.9, 0.9, 2.1, 1.9, 3, R.lit2) });
 
-defKit({
-  id: 'wave-hedge',
-  group: 'foliage',
-  w: 3.2,
-  h: 1.3,
-  sample: { w: 2.8, h: 0.9, seed: 21 },
-  draw(pen, o) {
-    foliageMass(pen, 0, o.h / 2 + 0.05, { seed: o.seed, w: o.w, h: o.h, lobe: 0.2, form: 'hedge', sway: 0.3, leaves: 0.3 });
-    // wave crests along the top
-    const n = Math.round(o.w / 0.42);
-    for (let i = 0; i < n; i++) {
-      const x = (i / (n - 1) - 0.5) * (o.w - 0.4);
-      drawCurl(pen, x, o.h * 0.9, 0.2, -0.3, 1, R.leaf3, { turns: 0.9, inner: 1 });
-    }
-  },
-});
+defKit({ id: 'rose', group: 'foliage', w: 1.8, h: 1.2, draw: (pen) => (rose(pen, -0.4, 0.6, 0.4, R.bloom0, [R.bloom0, R.snow0, 0.45], 1), rose(pen, 0.5, 0.5, 0.26, R.bloom1, [R.bloom1, R.snow0, 0.5], 2)) });
 
-defKit({
-  id: 'far-trees',
-  group: 'foliage',
-  w: 3.2,
-  h: 1.4,
-  sample: { w: 3, seed: 4 },
-  draw(pen, o) {
-    waveRow(pen, -o.w / 2, o.w / 2, 0.75, 0.3, R.far1, o.seed, R.far2);
-    waveRow(pen, -o.w / 2, o.w / 2, 0.45, 0.26, R.far0, o.seed + 5, R.far1);
-  },
-});
+/** A big fan of blade leaves, for the foreground. */
+export function blades(pen: Pen, x: number, y: number, l: number, n: number, dir: number, spread: number, tone: Tone, seed = 1): void {
+  const rnd = rng(seed * 71 + 3);
+  for (let i = 0; i < n; i++) {
+    const f = n === 1 ? 0 : i / (n - 1) - 0.5;
+    const d = dir + f * spread + (rnd() - 0.5) * 0.12;
+    drawLock(pen, x, y, l * (0.75 + rnd() * 0.4), d, f < 0 ? 1 : -1, tone, { hairs: 3, fat: 0.17, curl: 0.16 + rnd() * 0.18, bend: 0.5 });
+  }
+}
+defKit({ id: 'blades', group: 'foliage', w: 3, h: 2, draw: (pen) => blades(pen, 0, 0, 1.6, 9, 1.57, 2.2, R.leaf1, 2) });
 
+/** Tree in a light: string lights wound round a braided trunk. */
 defKit({
-  id: 'flower-box-spill',
-  group: 'foliage',
-  w: 2.2,
-  h: 1.4,
-  sample: { w: 1.6, seed: 8, blooms: true },
-  draw(pen, o) {
-    const rnd = rng(o.seed);
-    // trailing strands first, then the box, then the mound on top
-    for (let i = 0; i < 5; i++) {
-      const x = (rnd() - 0.5) * o.w * 0.9;
-      const len = 0.3 + rnd() * 0.5;
-      pen.anim(x, 0.6, 0.7, rnd());
-      pen.line([x, 0.62, x + 0.03, 0.62 - len * 0.5, x - 0.02, 0.62 - len], false);
-      drawCurl(pen, x - 0.02, 0.62 - len, 0.09, Math.PI, rnd() > 0.5 ? 1 : -1, R.leaf3, { inner: 0 });
-    }
-    pen.still();
-    pen.shape([-o.w / 2, 0.4, o.w / 2, 0.4, o.w / 2 - 0.06, 0.66, -o.w / 2 + 0.06, 0.66], R.trim0);
-    pen.line([-o.w / 2 + 0.03, 0.53, o.w / 2 - 0.03, 0.53]);
-    if (o.empty) return;
-    foliageMass(pen, 0, 0.86, { seed: o.seed, w: o.w * 0.95, h: 0.5, lobe: 0.13, form: 'hedge', sway: 0.4, leaves: 1.4 });
-    if (o.blooms) {
-      for (let i = 0; i < 4; i++) drawRose(pen, (i / 3 - 0.5) * o.w * 0.7, 0.92 + (i % 2) * 0.1, 0.1, R.bloom0, R.third, i);
-    }
-  },
-});
-
-defKit({
-  id: 'spiral-rose',
+  id: 'lit-trunk',
   group: 'foliage',
   w: 1.6,
-  h: 1.2,
+  h: 3.6,
   draw(pen) {
-    drawRose(pen, -0.35, 0.6, 0.34, R.bloom0, R.third, 1);
-    drawRose(pen, 0.4, 0.55, 0.22, R.bloom1, R.water0, 2.2);
+    braid(pen, 0, 0, 3.4, 0.7);
+    for (let i = 0; i < 16; i++) ember(pen, Math.sin(i * 1.1) * 0.34, 0.2 + i * 0.2, 0.035);
   },
 });
 
-/** A big fan leaf with parallel veins, for the foreground frame. */
-export function fanLeaf(pen: import('../pen.ts').Pen, r: number, spread: number, tone: number, veins = 7): void {
-  const pts: number[] = [0, 0];
-  const n = 14;
-  for (let i = 0; i <= n; i++) {
-    const a = Math.PI / 2 + (i / n - 0.5) * spread;
-    const k = 1 + 0.1 * Math.abs(Math.sin((i / n) * Math.PI * veins));
-    pts.push(Math.cos(a) * r * k, Math.sin(a) * r * k);
-  }
-  pen.shape(pts, tone);
-  for (let i = 0; i < veins; i++) {
-    const a = Math.PI / 2 + ((i + 0.5) / veins - 0.5) * spread;
-    pen.line([Math.cos(a) * r * 0.12, Math.sin(a) * r * 0.12, Math.cos(a) * r * 0.96, Math.sin(a) * r * 0.96]);
+/** Creeping root of scrolls, for engraving. */
+defKit({ id: 'rinceau', group: 'foliage', w: 3.4, h: 1.2, draw: (pen) => rinceau(pen, [-1.5, 0.55, -0.7, 0.75, 0, 0.45, 0.8, 0.7, 1.5, 0.5], 0.42, R.trim1, 3) });
+
+/** The wandering stem with scrolls thrown off either side: the dried trail's pattern. */
+export function rinceau(pen: Pen, path: Pts, size: number, tone: Tone, seed = 1): void {
+  const p = smooth(path, false, 8);
+  const n = p.length / 2;
+  pen.line(p, false, 1.8, tone);
+  const step = 6;
+  for (let i = 2, k = 0; i < n - 2; i += step, k++) {
+    const a = Math.atan2(p[i * 2 + 3] - p[i * 2 + 1], p[i * 2 + 2] - p[i * 2]);
+    const side = (k + seed) % 2 ? 1 : -1;
+    pen.line(scroll(p[i * 2], p[i * 2 + 1], a + side * 0.45, size, side, 1.35), false, 1.4, tone);
   }
 }
-
-/** A long blade leaf with parallel veins. Origin at its base, pointing up. */
-export function bladeLeaf(pen: import('../pen.ts').Pen, len: number, wid: number, bend: number, tone: number): void {
-  const left: number[] = [];
-  const right: number[] = [];
-  const mid: number[] = [];
-  const n = 10;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n;
-    const cx = bend * t * t;
-    const w = wid * Math.sin(Math.PI * Math.pow(t, 0.7)) * 0.5;
-    left.push(cx - w, len * t);
-    right.push(cx + w, len * t);
-    mid.push(cx, len * t);
-  }
-  const rr: number[] = [];
-  for (let i = right.length - 2; i >= 0; i -= 2) rr.push(right[i], right[i + 1]);
-  pen.shape([...left, ...rr], tone);
-  pen.line(mid);
-  const q = (f: number) => {
-    const out: number[] = [];
-    for (let i = 1; i < n; i++) {
-      const t = i / n;
-      out.push(bend * t * t + wid * Math.sin(Math.PI * Math.pow(t, 0.7)) * 0.5 * f, len * t);
-    }
-    return out;
-  };
-  pen.line(q(0.5));
-  pen.line(q(-0.5));
-}
-
-defKit({
-  id: 'fan-leaf',
-  group: 'foliage',
-  w: 2,
-  h: 1.8,
-  draw(pen) {
-    pen.push(0, 0.1, 0.15);
-    fanLeaf(pen, 1.4, 1.5, R.leaf1);
-    pen.pop();
-  },
-});
-
-defKit({
-  id: 'blade-leaf',
-  group: 'foliage',
-  w: 1.8,
-  h: 2,
-  draw(pen) {
-    pen.push(-0.3, 0.05, 0.2);
-    bladeLeaf(pen, 1.8, 0.5, -0.35, R.leaf1);
-    pen.pop();
-    pen.push(0.3, 0.05, -0.35);
-    bladeLeaf(pen, 1.3, 0.4, 0.3, R.leaf2);
-    pen.pop();
-  },
-});

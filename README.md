@@ -37,12 +37,16 @@ npm run build
 `npm run build` type-checks and writes a static site to `dist/`. The first load is about
 1.5 MB gzipped (most of it the physics engine's WebAssembly, inlined).
 
+On a machine that cannot hold about 48 frames a second the game lowers its own sharpness in
+steps (`?debug=1` shows the current level). It never slows the simulation to look better.
+
 ```bash
 npm test
 ```
 
 The tests run headlessly in Node: the feel targets for the vine, the length budget, the
-rootlet rules, the insect rules, and every recorded solution.
+rootlet rules, the insect rules, every recorded solution, and that each solid's drawing covers
+its collider.
 
 ## Deploy
 
@@ -86,8 +90,8 @@ src/level/
   house.ts        the one level record: colliders, waters, lamps, insect paths, beats
   solutions.ts    the pilot's solution for each beat
   dress.ts        draws the level's art from that same record
-src/art/        the look: palette roles and keys, the curl, foliage, the shape kit
-src/render/     three.js: the 4:5 stage, parallax layers, meshes, bloom and finish
+src/art/        the look: palette roles and keys, the lock, scrolls, the shape kit
+src/render/     three.js: the 4:5 stage, parallax layers, stepped light, wet street, finish
 src/scenes/     the game (also sandbox, debug, watch) and the gallery
 src/audio/      Web Audio synthesis
 replays/        recorded solutions: one per beat, the full run, two sandbox proofs
@@ -105,18 +109,42 @@ closed-loop pilot script per beat; `npm run solve` runs them in Node and writes
 `npm test` replays each one tick for tick and fails if any no longer reaches its goal.
 Rerun `npm run solve` after any physics or level change.
 
+**The lock.** All foliage is drawn from one unit in `src/art/locks.ts`: a tapering tress whose
+tip curls into a hook, with hairlines that follow its flow. Locks fan out of a *puff* like
+tiles, and puffs stack into a *mass*, light on top and dark underneath. Leaves, hedges, roots,
+clouds, hair, coat hems and the vine's own leaves use the same shape.
+
+**Line and light.** Things that hold the vine are drawn with a full dark line and a lit top
+edge; slick things are lineless gradients; the backdrop uses a softer line close to the wall's
+own tone. `tests/art.test.ts` enforces the first two. Light on a surface is two flat,
+hard-edged steps, done in the fragment shader so it lifts the drawing and keeps its lines, and
+foliage within reach of a light switches to a second set of tones.
+
 **Colour.** Each of the seven keys is stored as named roles (`ink`, `wall1`, `leaf2`, `red`,
 `fig0`, ...). Every vertex carries a role, not a colour, and the whole frame blends from one
-key to the next as the vine moves through the beats.
+key to the next as the vine moves through the beats. Every key keeps the same value structure:
+pale sky and mist, dark house and trees, small warm lights.
+
+**The wet street** is a post pass that mirrors everything above the kerb line, darkens it,
+smears it sideways and ripples it.
+
+**The trail.** Withered stem stays on the wall as engraving: a wandering line that throws off
+scrolls. In the finale each scroll opens into leaves, a rose or small blue flowers.
 
 **The run log.** `log(event, data)` in `src/log.ts` writes to the console only: `run_start`,
 `beat_start`, `beat_complete`, `fall`, `drink`, `snip`, `nibble`, `run_complete`, then a
 per-beat table.
 
-**Screenshots.** After a build, `npm run shots` plays the full-run replay in headless Chromium
-and saves the gallery, the opening, three moments of every beat and the finale to `shots/`.
-It also checks that no frame contains a pure black or pure white pixel, and writes
-`shots/report.json`.
+**Screenshots.** After a build:
+
+- `npm run shots` plays the full-run replay in headless Chromium and saves the gallery, the
+  opening, three moments of every beat and the finale to `shots/`. It counts pixels that are
+  pure black or pure white outside weather, sparkles and lamp cores. Name parts to run fewer:
+  `node scripts/shots.ts beats finale`.
+- `npm run style` measures those beat screenshots against the style rules: the share of the key
+  colour, the share of light, the number of separate reds.
+- `node scripts/frames.ts <dir> <tick,tick,...>` and `node scripts/still.ts <out.png>
+  opening|finale <seconds>` grab single moments.
 
 ## Tuning
 

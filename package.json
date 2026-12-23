@@ -13,7 +13,8 @@
     "solve": "node scripts/solve.ts all && node scripts/solve.ts full && node scripts/m0.ts topple && node scripts/m0.ts swing",
     "tune": "node scripts/tune.ts",
     "shots": "node scripts/shots.ts",
-    "input-check": "node scripts/input-check.ts"
+    "input-check": "node scripts/input-check.ts",
+    "style": "node scripts/style.ts"
   },
   "dependencies": {
     "@dimforge/rapier2d-compat": "^0.21.0",
