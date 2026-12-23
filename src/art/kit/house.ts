@@ -9,6 +9,9 @@ import { defKit } from './index.ts';
 /** Line used on the backdrop: the ink pulled well into the wall. */
 export const WALL_INK: Tone = [R.ink, R.wall2, 0.5];
 
+/** Dressing on a solid that does not itself hold: railings, brackets, legs. */
+export const SOFT_INK: Tone = [R.ink, R.wall2, 0.4];
+
 /** A solid that holds: flat body, lit top face, full line. */
 export function hold(pen: Pen, x0: number, y0: number, x1: number, y1: number, tone: Tone = R.trim0, top: Tone = R.trim1, lip = 0.055): void {
   pen.fill(rect(x0, y0, x1, y1), tone);
@@ -361,11 +364,11 @@ defKit({
     for (let i = 0; i <= n; i++) {
       const x = o.x0 + 0.12 + (i / n) * (o.x1 - o.x0 - 0.24);
       const d = i <= n / 2 ? 1 : -1;
-      pen.line(scroll(x, o.y0, -Math.PI / 2 - d * 0.15, 0.4, d, 1.25), false, 1.5);
-      pen.line(scroll(x + d * 0.02, o.y0, -Math.PI / 2 + d * 0.9, 0.24, -d, 1), false, 1.1);
+      pen.line(scroll(x, o.y0, -Math.PI / 2 - d * 0.15, 0.4, d, 1.25), false, 1.5, SOFT_INK);
+      pen.line(scroll(x + d * 0.02, o.y0, -Math.PI / 2 + d * 0.9, 0.24, -d, 1), false, 1.1, SOFT_INK);
     }
-    scrollRail(pen, o.x0 + 0.04, o.y1, o.x1 - 0.04, o.rail);
-    pen.fill(rect(o.x0 - 0.03, o.y1 + o.rail, o.x1 + 0.03, o.y1 + o.rail + 0.06), R.ink);
+    scrollRail(pen, o.x0 + 0.04, o.y1, o.x1 - 0.04, o.rail, SOFT_INK);
+    pen.fill(rect(o.x0 - 0.03, o.y1 + o.rail, o.x1 + 0.03, o.y1 + o.rail + 0.05), SOFT_INK);
     hold(pen, o.x0, o.y0, o.x1, o.y1);
   },
 });
@@ -380,12 +383,12 @@ defKit({
     const n = Math.round((o.x1 - o.x0) / 0.13);
     for (let i = 0; i <= n; i++) {
       const x = o.x0 + 0.03 + (i / n) * (o.x1 - o.x0 - 0.06);
-      pen.line([x, o.y1, x, o.y1 + o.rail], false, i % 6 === 0 ? 1.6 : 0.9);
+      pen.line([x, o.y1, x, o.y1 + o.rail], false, i % 6 === 0 ? 1.6 : 0.9, SOFT_INK);
     }
-    for (const t of [0.5, 1]) pen.fill(rect(o.x0, o.y1 + o.rail * t - 0.02, o.x1, o.y1 + o.rail * t + 0.025), R.ink);
+    for (const t of [0.5, 1]) pen.fill(rect(o.x0, o.y1 + o.rail * t - 0.02, o.x1, o.y1 + o.rail * t + 0.02), SOFT_INK);
     for (const x of [o.x0 + 0.15, o.x1 - 0.15]) {
       const d = x < (o.x0 + o.x1) / 2 ? 1 : -1;
-      pen.line(scroll(x, o.y0, -Math.PI / 2 + d * 0.1, 0.55, d, 1.1), false, 1.5);
+      pen.line(scroll(x, o.y0, -Math.PI / 2 + d * 0.1, 0.55, d, 1.1), false, 1.5, SOFT_INK);
     }
     hold(pen, o.x0, o.y0, o.x1, o.y1, R.trim0, R.trim1, 0.045);
   },
@@ -690,9 +693,9 @@ defKit({
   sample: { w: 1.5, h: 1.6, legs: 1.2 },
   draw(pen, o) {
     const w = o.w;
-    pen.line([-w * 0.42, 0.05, w * 0.38, o.legs - 0.05], false, 1.2);
-    pen.line([w * 0.42, 0.05, -w * 0.38, o.legs - 0.05], false, 1.2);
-    for (const d of [-0.42, -0.14, 0.14, 0.42]) pen.shape(rect(d * w - 0.035, 0, d * w + 0.035, o.legs), R.trim0);
+    pen.line([-w * 0.42, 0.05, w * 0.38, o.legs - 0.05], false, 1.2, SOFT_INK);
+    pen.line([w * 0.42, 0.05, -w * 0.38, o.legs - 0.05], false, 1.2, SOFT_INK);
+    for (const d of [-0.42, -0.14, 0.14, 0.42]) pen.shape(rect(d * w - 0.035, 0, d * w + 0.035, o.legs), R.wall2, 1, SOFT_INK);
     const y0 = o.legs;
     const y1 = o.legs + o.h;
     const n = 9;
@@ -700,9 +703,9 @@ defKit({
     for (const f of [0.14, 0.42, 0.7, 0.9]) pen.fill(rect(-w / 2 - 0.025, y0 + o.h * f - 0.018, w / 2 + 0.025, y0 + o.h * f + 0.018), R.ink);
     pen.line(rect(-w / 2, y0, w / 2, y1), true, 1.25);
     const hat = [-w / 2 - 0.13, y1, w / 2 + 0.13, y1, 0, y1 + 0.66];
-    pen.shape(hat, R.wall2, 1.25);
-    for (const k of [-0.6, -0.2, 0.2, 0.6]) pen.line([k * (w / 2 + 0.1), y1, 0, y1 + 0.66], false, 0.8);
-    pen.line([0, y1 + 0.66, 0, y1 + 0.86], false, 1.2);
+    pen.shape(hat, R.wall2, 1.1, SOFT_INK);
+    for (const k of [-0.6, -0.2, 0.2, 0.6]) pen.line([k * (w / 2 + 0.1), y1, 0, y1 + 0.66], false, 0.8, SOFT_INK);
+    pen.line([0, y1 + 0.66, 0, y1 + 0.86], false, 1.2, SOFT_INK);
     pen.fill(circle(0, y1 + 0.9, 0.04, 8), R.red);
   },
 });

@@ -75,6 +75,30 @@ describe('solids', () => {
   });
 });
 
+// Every holding shape in the level, so a branch may run on into the trunk that carries it.
+const solid = houseLevel()
+  .pieces.filter((p) => p.tag === 'grip')
+  .flatMap((p) => p.shapes.map((s) => box({ ...p, shapes: [s] })));
+
+describe('nothing else pretends to hold', () => {
+  for (const p of pieces.filter((q) => q.tag === 'grip')) {
+    it(`${p.id}: the full dark line stays close to the collider`, () => {
+      const pen = new Pen();
+      drawPiece(pen, p);
+      // room for a bracket or a moulding, but not for a railing; the twin lamp's lanterns hang lower
+      const reach = p.kit === 'lamp-arm' ? 1.7 : 0.36;
+      for (const o of pen.ops) {
+        if (o.k !== OP_LINE || o.a !== ROLE.ink || o.t > 0.05) continue;
+        for (let i = 0; i < o.pts.length; i += 2) {
+          const [x, y] = [o.pts[i], o.pts[i + 1]];
+          const gap = Math.min(...solid.map((c) => Math.hypot(Math.max(c.x0 - x, x - c.x1, 0), Math.max(c.y0 - y, y - c.y1, 0))));
+          expect(gap, `line at ${x.toFixed(2)}, ${y.toFixed(2)}`).toBeLessThan(reach);
+        }
+      }
+    });
+  }
+});
+
 describe('palette', () => {
   it('has no pure black, and pure white only for weather and sparkles', () => {
     for (const [name, p] of Object.entries(KEYS))

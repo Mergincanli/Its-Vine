@@ -745,6 +745,27 @@ export class Stage {
     this.stats.triangles = this.renderer.info.render.triangles;
   }
 
+  /** Draw everything once, culling nothing: compiles the shaders and uploads every mesh. */
+  warmUp(): void {
+    const off: Mesh[] = [];
+    const hidden: Group[] = [];
+    for (const l of this.layers.values()) {
+      if (!l.group.visible) {
+        l.group.visible = true;
+        hidden.push(l.group);
+      }
+      l.group.traverse((o) => {
+        if (o instanceof Mesh && o.frustumCulled) {
+          o.frustumCulled = false;
+          off.push(o);
+        }
+      });
+    }
+    this.render(0);
+    for (const m of off) m.frustumCulled = true;
+    for (const g of hidden) g.visible = false;
+  }
+
   /** Fade the whole frame to the key's darkest tone (0 = clear, 1 = dark). */
   setFade(f: number): void {
     this.finish.uniforms.uFade.value = f;

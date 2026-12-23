@@ -2,34 +2,9 @@
   "galleryPieces": 92,
   "replayFinishesInBrowser": true,
   "max": {
-    "calls": 92,
-    "triangles": 717274,
+    "calls": 93,
+    "triangles": 718130,
     "bodies": 80
   },
-  "pureBlackOrWhite": {
-    "beat1-2": {
-      "black": 0,
-      "white": 57
-    },
-    "beat1-3": {
-      "black": 0,
-      "white": 35
-    },
-    "beat2-2": {
-      "black": 0,
-      "white": 28
-    },
-    "beat3-2": {
-      "black": 0,
-      "white": 36
-    },
-    "beat7-3": {
-      "black": 0,
-      "white": 3
-    },
-    "beat8-2": {
-      "black": 0,
-      "white": 7
-    }
-  }
+  "pureBlackOrWhite": {}
 }

@@ -798,9 +798,23 @@ function roof(D: Dressing): void {
   pen.pop();
 }
 
-/** Ground level to the right of the house: only the finale sees much of it. */
+/** The street's own furniture and people. None of it holds, so all of it is drawn softly, behind the play. */
 function garden(D: Dressing): void {
   let pen = D.on('back');
+  const iron: Tone = [R.ink, R.far0, 0.3];
+  pen.ink = iron;
+  pen.push(G.lampX, 0);
+  kit(pen, 'lamp-single', 0, 0, { h: 3.12, tone: iron });
+  kit(pen, 'street-blade', 0.02, 1.62, { x: 0.05, w: 2.05, h: 0.46, text: 'ITS VINE!' });
+  pen.pop();
+  pen.push(1.8, 0, 0, 0.78);
+  roadSign(pen, 'drop', 0.62);
+  pen.pop();
+  pen = D.on('back');
+  pen.ink = iron;
+  kit(pen, 'car', 13.1, 0, { dir: -1 }, 0.95);
+  kit(pen, 'walker', 11.15, 0.0, { dir: -1 }, 0.72);
+  pen = D.on('back');
   // posts far enough back to be out of reach
   pen.ink = [R.ink, R.far0, 0.25];
   pen.push(G.twin.x, 0);
@@ -879,13 +893,6 @@ function solids(D: Dressing, level: Level): void {
   }
   // lights that belong to the play layer
   pen = D.on('play');
-  pen.push(G.lampX, 0);
-  kit(pen, 'lamp-single', 0, 0, { h: 3.12 });
-  kit(pen, 'street-blade', 0.02, 1.62, { x: 0.05, w: 2.05, h: 0.46, text: 'ITS VINE!' });
-  pen.pop();
-  pen.push(1.8, 0, 0, 0.78);
-  roadSign(pen, 'drop', 0.62);
-  pen.pop();
   pen.fill([G.pole.x - 0.05, G.pole.armY1, G.pole.x + 0.05, G.pole.armY1, G.pole.x + 0.035, G.pole.top + 0.05, G.pole.x - 0.035, G.pole.top + 0.05], [R.warm1, R.ink, 0.3]);
   pen.push(G.pole.x, G.pole.top + 0.28);
   lanternHead(pen, 0.95, 'globe');
@@ -897,9 +904,6 @@ function solids(D: Dressing, level: Level): void {
   // string lights wound round the trunk
   for (let i = 0; i < 17; i++) ember(pen, 22.9 + Math.sin(i * 1.35) * 0.27, 16.5 + i * 0.3, 0.034, R.lit2, 0.6);
   kit(pen, 'pigeon', 7.5, G.deckB.y1 + 0.84, {}, 0.5);
-  // the walker and the dog
-  pen = D.on('play');
-  kit(pen, 'walker', 11.3, 0.0, { dir: -1 }, 0.72);
 }
 
 // ---------------------------------------------------------------- the frame: near trees and blurred leaves

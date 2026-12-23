@@ -126,7 +126,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       for (const pen of d.layers[name]) {
         if (!pen.texts.length) continue;
         const meshes = stage.addTexts(name, pen.texts, 40);
-        if (name === 'play') titleMeshes = meshes;
+        if (name === 'back') titleMeshes = meshes;
       }
     }
     // the blurred leaves at the frame's bottom corners
@@ -200,8 +200,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   /** Where the camera stood when the finale began. */
   const from = { x: 6, y: 22 };
   let paused = false;
-  /** Frames counted since t0, to notice a machine that cannot keep up. */
-  const pace = { t0: 0, n: 0 };
+  /** Recent frame gaps in ms, and how many slow stretches in a row. */
+  const pace = { gaps: [] as number[], slow: 0 };
   let last = performance.now();
   let frames = 0;
   let fps = 0;
@@ -275,7 +275,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       synth.suspend();
     } else {
       last = performance.now();
-      pace.n = 0;
+      pace.gaps.length = 0;
       synth.resume();
     }
   };
@@ -780,34 +780,34 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
 
   /**
-   * A slow machine gets a softer picture, never a slower game: when a stretch of frames falls
-   * short of about 48 a second, draw at fewer pixels. It only ever steps down.
+   * A slow machine gets a softer picture, never a slower game. One hitch must not count, so it
+   * judges the median frame over 90 frames, and only after two slow stretches in a row. It
+   * waits out the opening and the first seconds of play, when things are still loading.
    */
-  function watchSpeed(now: number): void {
-    if (pace.n === 0 || now - pace.t0 > 6000) {
-      pace.t0 = now;
-      pace.n = 1;
-      return;
-    }
-    pace.n++;
-    const span = (now - pace.t0) / 1000;
-    if (span < 1.6) return;
-    if (pace.n / span < 48 && stage.quality > 0.5) {
+  function watchSpeed(gap: number): void {
+    if (phase !== 'play' || phaseT < 4) return;
+    pace.gaps.push(gap);
+    if (pace.gaps.length < 90) return;
+    const mid = pace.gaps.sort((p, q) => p - q)[45];
+    pace.gaps.length = 0;
+    pace.slow = mid > 21 ? pace.slow + 1 : 0;
+    if (pace.slow >= 2 && stage.quality > 0.5) {
+      pace.slow = 0;
       stage.quality = Math.max(0.5, stage.quality * 0.82);
       stage.resize();
     }
-    pace.n = 0;
   }
 
   function frame(now: number): void {
-    const dt = paused ? 0 : Math.min(0.1, (now - last) / 1000);
+    const gap = now - last;
+    const dt = paused ? 0 : Math.min(0.1, gap / 1000);
     last = now;
     if (!paused) {
       update(dt);
       draw(dt);
       frames++;
       fpsT += dt;
-      watchSpeed(now);
+      watchSpeed(gap);
       if (fpsT >= 0.5) {
         fps = frames / fpsT;
         frames = 0;
@@ -823,6 +823,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     }
     requestAnimationFrame(frame);
   }
+  // Send every drawing to the graphics card now, so the opening's pan never stops to load one.
+  stage.warmUp();
+  last = performance.now();
   requestAnimationFrame(frame);
 
   // A host that reloads the page for a new version can hand back where the player was.
@@ -864,7 +867,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     setPhaseTime(t: number) {
       phaseT = t;
     },
-    stats: () => ({ ...stage.stats, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
+    stats: () => ({ ...stage.stats, quality: stage.quality, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
   };
   w.__ready = true;
 }

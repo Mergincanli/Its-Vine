@@ -53,10 +53,10 @@ const pure = async (page: Page, png: Buffer) =>
     const img = new Image(); img.src = 'data:image/png;base64,${png.toString('base64')}'; await img.decode();
     const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
     const x = c.getContext('2d'); x.drawImage(img, 0, 0);
-    const d = x.getImageData(0, 0, c.width, c.height).data; let black = 0, white = 0;
-    for (let i = 0; i < d.length; i += 4) { const s = d[i] + d[i + 1] + d[i + 2]; if (s === 0) black++; else if (s === 765) white++; }
-    return { black, white };
-  })()`)) as { black: number; white: number };
+    const d = x.getImageData(0, 0, c.width, c.height).data; let black = 0, white = 0; const at = [];
+    for (let i = 0; i < d.length; i += 4) { const s = d[i] + d[i + 1] + d[i + 2]; if (s !== 0 && s !== 765) continue; if (s) white++; else black++; if (at.length < 8) at.push([(i / 4) % c.width, Math.floor(i / 4 / c.width)]); }
+    return { black, white, at };
+  })()`)) as { black: number; white: number; at: number[][] };
 
 const jobs: Record<string, () => Promise<void>> = {
   async gallery() {
@@ -88,12 +88,15 @@ const jobs: Record<string, () => Promise<void>> = {
     const { page, done } = await open('?watch=1&mute=1');
     let at = 0;
     const max = { calls: 0, triangles: 0, bodies: 0 };
+    let sharp = 1;
     for (const s of stops) {
-      const st = (await page.evaluate(`(() => { window.__game.advance(${s.tick - at}); return window.__game.stats(); })()`)) as typeof max;
+      const st = (await page.evaluate(`(() => { window.__game.advance(${s.tick - at}); return window.__game.stats(); })()`)) as typeof max & { quality: number };
+      sharp = Math.min(sharp, st.quality);
       at = s.tick;
       for (const k of Object.keys(max) as (keyof typeof max)[]) max[k] = Math.max(max[k], st[k]);
       await page.screenshot({ path: `shots/${s.name}.png` });
     }
+    if (sharp < 1) throw new Error(`frames were drawn at ${sharp} sharpness: the pictures are not to be trusted`);
     report.max = max;
     await done();
   },
@@ -101,7 +104,7 @@ const jobs: Record<string, () => Promise<void>> = {
   async check() {
     const { page, done } = await open('?watch=1&mute=1&check=1');
     let at = 0;
-    const found: Record<string, { black: number; white: number }> = {};
+    const found: Record<string, { black: number; white: number; at: number[][] }> = {};
     for (const s of stops.filter((_, i) => i % 3 !== 0)) {
       await page.evaluate(`window.__game.advance(${s.tick - at})`);
       at = s.tick;

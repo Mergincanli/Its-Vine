@@ -54,8 +54,8 @@ defKit({
   h: 4,
   sample: { h: 3 },
   draw(pen, o) {
-    ironPost(pen, o.h);
-    for (const d of [-1, 1]) pen.line(scroll(0, o.h - 0.42, Math.PI / 2 - d * 1.1, 0.34, d, 1.2), false, 1.6);
+    ironPost(pen, o.h, 0.1, o.tone ?? R.ink);
+    for (const d of [-1, 1]) pen.line(scroll(0, o.h - 0.42, Math.PI / 2 - d * 1.1, 0.34, d, 1.2), false, 1.6, o.tone ?? R.ink);
     pen.push(0, o.h + 0.42);
     lanternHead(pen, 1.15);
     pen.pop();

@@ -1,4 +1,5 @@
 // Sky and distance: everything here is lineless and paler the farther it is.
+import { scroll, scrollBand } from '../curl.ts';
 import { drawLock } from '../locks.ts';
 import { ROLE as R, type Tone } from '../palette.ts';
 import { arc, circle, ellipse, hash2, rect, rng, type Pen } from '../pen.ts';
@@ -50,27 +51,30 @@ export function skyline(pen: Pen, x0: number, x1: number, y0: number, h: number,
 }
 defKit({ id: 'skyline', group: 'sky', w: 3.4, h: 3.2, draw: (pen) => skyline(pen, -1.5, 1.4, 0.1, 2.6, 4) });
 
-/** A generic Art Deco spire: stacked fans stepping in to a needle. */
+/** An invented Deco tower: square setbacks with slit lights, two great volutes and a lantern on a stalk. */
 export function spire(pen: Pen, w: number, h: number, tone: Tone = R.far1, tick: Tone = R.pane0): void {
-  pen.fill(rect(-w / 2, 0, w / 2, h * 0.4), tone);
-  pen.fill(rect(-w * 0.38, 0, w * 0.38, h * 0.52), tone);
-  for (let i = 0; i < 26; i++) {
-    const wx = -w * 0.32 + ((i % 5) / 4) * w * 0.64;
-    const wy = h * 0.04 + Math.floor(i / 5) * h * 0.085;
-    if (hash2(i, 3, 5) < 0.5) pen.fill(rect(wx - 0.018, wy, wx + 0.018, wy + 0.1), tick);
-  }
-  let y = h * 0.52;
-  for (let i = 0; i < 6; i++) {
-    const tw = w * 0.38 * (1 - i / 7);
-    const th = h * 0.055;
-    pen.fill([-tw, y - 0.01, tw, y - 0.01, ...arc(0, y, tw, 0, Math.PI, 12, th * 1.9)], tone);
-    for (let k = -2; k <= 2; k++) {
-      const a = Math.PI / 2 - k * 0.42;
-      pen.fill([Math.cos(a) * tw * 0.35 - 0.012, y + Math.sin(a) * th * 0.5, Math.cos(a) * tw * 0.35 + 0.012, y + Math.sin(a) * th * 0.5, Math.cos(a) * tw * 0.82, y + Math.sin(a) * th * 1.5], tick);
+  let y = 0;
+  let hw = w / 2;
+  for (const [k, t] of [
+    [1, 0.38],
+    [0.78, 0.17],
+    [0.56, 0.12],
+    [0.36, 0.07],
+  ]) {
+    hw = (w / 2) * k;
+    const th = h * t;
+    pen.fill(rect(-hw, y - 0.01, hw, y + th), tone);
+    const n = Math.max(2, Math.round((hw * 2) / 0.17));
+    for (let i = 0; i < n; i++) {
+      const x = -hw + ((i + 0.5) / n) * hw * 2;
+      if (hash2(i, Math.round(y * 10), 4) < 0.55) pen.fill(rect(x - 0.014, y + th * 0.42, x + 0.014, y + th * 0.86), tick);
     }
     y += th;
   }
-  pen.fill([-w * 0.05, y, w * 0.05, y, 0, h], tone);
+  for (const d of [-1, 1]) scrollBand(pen, scroll(d * hw * 0.3, y - 0.02, Math.PI / 2 - d * 0.5, w * 0.42, d, 1.2), w * 0.075, w * 0.03, tone, 1, false);
+  pen.fill([-w * 0.085, y - 0.02, w * 0.085, y - 0.02, w * 0.05, h * 0.92, -w * 0.05, h * 0.92], tone);
+  pen.fill(ellipse(0, h * 0.94, w * 0.07, w * 0.09, 12), tick);
+  pen.fill([-w * 0.012, h * 0.94, w * 0.012, h * 0.94, 0, h], tone);
 }
 defKit({ id: 'spire', group: 'sky', w: 1.6, h: 3.6, draw: (pen) => spire(pen, 0.95, 3.4) });
 

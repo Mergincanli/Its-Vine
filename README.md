@@ -37,7 +37,7 @@ npm run build
 `npm run build` type-checks and writes a static site to `dist/`. The first load is about
 1.5 MB gzipped (most of it the physics engine's WebAssembly, inlined).
 
-On a machine that cannot hold about 48 frames a second the game lowers its own sharpness in
+On a machine that stays under about 48 frames a second during play the game lowers its own sharpness in
 steps (`?debug=1` shows the current level). It never slows the simulation to look better.
 
 ```bash
@@ -115,10 +115,13 @@ tiles, and puffs stack into a *mass*, light on top and dark underneath. Leaves, 
 clouds, hair, coat hems and the vine's own leaves use the same shape.
 
 **Line and light.** Things that hold the vine are drawn with a full dark line and a lit top
-edge; slick things are lineless gradients; the backdrop uses a softer line close to the wall's
-own tone. `tests/art.test.ts` enforces the first two. Light on a surface is two flat,
-hard-edged steps, done in the fragment shader so it lifts the drawing and keeps its lines, and
-foliage within reach of a light switches to a second set of tones.
+edge; slick things are lineless gradients; the backdrop, and dressing on a solid that does not
+itself hold (railings, legs, brackets), uses a softer line. `tests/art.test.ts` enforces this
+both ways: every solid is covered by its drawing, and no full line strays from a solid.
+
+Light on a surface is two flat, hard-edged steps, done in the fragment shader so it lifts the
+drawing and keeps its lines, and foliage within reach of a light switches to a second set of
+tones.
 
 **Colour.** Each of the seven keys is stored as named roles (`ink`, `wall1`, `leaf2`, `red`,
 `fig0`, ...). Every vertex carries a role, not a colour, and the whole frame blends from one
