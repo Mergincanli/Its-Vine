@@ -1,5 +1,5 @@
 // How far along the way up the player is, and how long it has been since they got any further.
-// The music and the guide both read it. It watches the sim and never touches it.
+// The guide reads it, and the music steps back by it. It watches the sim and never touches it.
 
 import { ROUTE } from '../level/route.ts';
 import { DT } from './config.ts';
@@ -21,8 +21,6 @@ export class Progress {
   private mark = 0;
   /** Seconds without getting any further. */
   stuck = 0;
-  /** True on the step a new place with hold was reached: the piano answers it. */
-  gained = false;
 
   constructor(beat = 0) {
     this.reset(beat);
@@ -31,11 +29,9 @@ export class Progress {
   reset(beat = 0): void {
     this.at = this.mark = FIRST[beat];
     this.stuck = 0;
-    this.gained = false;
   }
 
   step(sim: Sim): void {
-    this.gained = false;
     if (sim.state === 'done') {
       this.at = N - 1;
       this.stuck = 0;
@@ -68,17 +64,9 @@ export class Progress {
     if (i < 0) return;
     this.at = i;
     if (CUM[i] > CUM[this.mark] + 0.35) {
-      this.gained = ROUTE[i][3] > 0;
       this.mark = i;
       this.stuck = 0;
     } else if (this.mark === 0) this.mark = i;
-  }
-
-  /** Progress through a beat, 0..1. */
-  within(beat: number): number {
-    const a = CUM[FIRST[beat]];
-    const b = CUM[FIRST[beat + 1]];
-    return Math.min(1, Math.max(0, (CUM[this.at] - a) / Math.max(0.1, b - a)));
   }
 
   /** Water the player needs before going on, or null. */

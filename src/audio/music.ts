@@ -1,171 +1,231 @@
-// Plays the piece. Strings are worked out in small slices so the game never stutters, and
-// notes are booked a little ahead of time, so they stay even when a frame is late.
+// Plays the piece: one recorded loop for each stretch of the climb. It moves on at the end of
+// a phrase, once the player has; it steps back while they are stuck; the finale plays the last
+// loop to its end and lets the closing phrase ring out.
 
-import { Conductor } from './conductor.ts';
-import { STRINGS, brightness, human, pick, room, stringTone } from './piano.ts';
-import type { Unit } from './score.ts';
+import { away, close, leave } from './conductor.ts';
+import { CODA, CODA_FILE, LAST, PAD, PLACES } from './places.ts';
 
-const AHEAD = 0.35;
-const RATE = 32000;
-/** Level of the whole piano. Its loudest page then peaks about 7 dB under full scale. */
-export const LOUD = 1.5;
+const FILES = import.meta.glob<string>('./loops/*.mp3', { query: '?url', import: 'default', eager: true });
+/** Level of the whole piece. Its loudest note then peaks about 3 dB under full scale. */
+const LOUD = 1.5;
+/** Crossfade between two loops, as the recording's cue sheet asks. */
+const CROSS = 0.3;
+/** A change is handed to the audio clock this long before it happens. */
+const AHEAD = 0.45;
+const TRIES = 6;
+
+interface Tape {
+  raw: ArrayBuffer | null;
+  buf: AudioBuffer | null;
+  busy: boolean;
+  tries: number;
+  again: number;
+}
+
+interface Voice {
+  n: number;
+  src: AudioBufferSourceNode;
+  gain: GainNode;
+  /** When its first round starts, on the audio clock. */
+  t0: number;
+}
 
 export class Music {
-  readonly conductor = new Conductor();
   private ctx: AudioContext | null = null;
-  private dry: GainNode | null = null;
-  private wet: GainNode | null = null;
-  private raw: (Float32Array<ArrayBuffer> | undefined)[] = [];
-  private strings: (AudioBuffer | undefined)[] = [];
-  private playing = false;
-  /** When the next unit starts, on the audio clock. */
-  private nextAt = 0;
-  private now: { unit: Unit; t0: number } | null = null;
-  private count = 0;
-  private lastCue = -9;
-
-  /** Work out the strings before anybody clicks, one per call. Returns true while there is more to do. */
-  prepare(): boolean {
-    // the middle of the keyboard first: that is where the piece begins
-    const order = STRINGS.map((_, i) => i).sort((a, b) => Math.abs(a - 9) - Math.abs(b - 9));
-    const i = order.find((k) => !this.raw[k]);
-    if (i === undefined) return false;
-    this.raw[i] = stringTone(STRINGS[i], RATE);
-    return true;
-  }
+  private bus: GainNode | null = null;
+  private veil: BiquadFilterNode | null = null;
+  private tapes = new Map<number, Tape>();
+  private on = false;
+  /** The loop the player has earned. It never goes back. */
+  private want = 0;
+  private ending = false;
+  private cur: Voice | null = null;
+  private next: Voice | null = null;
+  /** The moment chosen for the next change. */
+  private cut: { at: number; end: boolean } | null = null;
+  private shade = -1;
 
   attach(ctx: AudioContext, out: AudioNode): void {
     if (this.ctx) return;
     this.ctx = ctx;
-    const bus = ctx.createGain();
-    bus.gain.value = LOUD;
-    bus.connect(out);
-    const dry = ctx.createGain();
-    dry.gain.value = 0.8;
-    dry.connect(bus);
-    const wet = ctx.createGain();
-    wet.gain.value = 0.34;
-    const hall = ctx.createConvolver();
-    hall.normalize = false;
-    const [l, r] = room(ctx.sampleRate);
-    const ir = ctx.createBuffer(2, l.length, ctx.sampleRate);
-    ir.copyToChannel(l, 0);
-    ir.copyToChannel(r, 1);
-    hall.buffer = ir;
-    wet.connect(hall).connect(bus);
-    this.dry = dry;
-    this.wet = wet;
+    this.bus = ctx.createGain();
+    this.bus.gain.value = LOUD;
+    this.veil = ctx.createBiquadFilter();
+    this.veil.type = 'lowpass';
+    this.veil.Q.value = 0.2;
+    this.veil.frequency.value = 20000;
+    this.bus.connect(this.veil).connect(out);
   }
 
-  /** Begin at a beat. The first note waits a moment, like somebody sitting down. */
+  /** Begin at a beat. Whatever was playing goes quietly. */
   play(beat: number): void {
-    this.conductor.reset(beat);
-    this.playing = true;
-    this.nextAt = 0;
-    this.now = null;
+    this.want = Math.min(LAST, Math.max(0, beat));
+    this.ending = false;
+    this.cut = null;
+    this.on = true;
+    const t = this.ctx?.currentTime ?? 0;
+    for (const v of [this.cur, this.next]) if (v) this.hush(v, t, 0.8);
+    this.cur = this.next = null;
+    this.fetch();
   }
 
-  stop(): void {
-    this.playing = false;
+  /** The player has got to this beat. */
+  reach(beat: number): void {
+    this.want = Math.max(this.want, Math.min(LAST, beat));
   }
 
-  /** Call every frame. */
-  update(): void {
+  /** The window has opened. */
+  finish(): void {
+    this.want = LAST;
+    this.ending = true;
+  }
+
+  /** Notes that are in tune with what is playing. */
+  tones(): number[] {
+    return PLACES[Math.min(LAST, this.cur?.n ?? this.want)].tones;
+  }
+
+  /** What is sounding, for the browser checks. */
+  state(): { place: number; at: number; next: number | null; want: number; away: number } {
+    const v = this.cur;
+    return { place: v?.n ?? -1, at: v && this.ctx ? this.pos(v, this.ctx.currentTime) : 0, next: this.next?.n ?? null, want: this.want, away: Math.max(0, this.shade) };
+  }
+
+  /** Call every frame. `stuck` is how long the player has got no further, in seconds. */
+  update(stuck: number): void {
+    if (!this.on) return;
+    this.fetch();
     const ctx = this.ctx;
-    if (!ctx || !this.playing || ctx.state !== 'running') return;
+    if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
-    if (this.nextAt === 0) this.nextAt = t + 0.6;
-    // after a long pause, pick up from here rather than hurry through what was missed
-    if (this.nextAt < t - 0.2) this.nextAt = t + 0.1;
-    while (this.nextAt < t + AHEAD) {
-      const u = this.conductor.next();
-      if (!u) {
-        this.playing = false;
+    this.step(t, this.ending ? 0 : away(stuck));
+    if (!this.cur) {
+      if (this.ready(this.want)) this.cur = this.voice(this.want, t + 0.25);
+      return;
+    }
+    if (this.next) {
+      if (t < this.next.t0) return;
+      this.cur = this.next;
+      this.next = null;
+      if (this.cur.n === CODA) {
+        this.on = false;
         return;
       }
-      const q = 60 / u.bpm;
-      for (const n of u.notes) this.note(n.m, n.v, this.nextAt + n.t * q, n.d * q);
-      this.now = { unit: u, t0: this.nextAt };
-      this.nextAt += u.len * q;
     }
+    const place = PLACES[this.cur.n];
+    if (this.want > this.cur.n) {
+      // until the file is here the old loop simply goes on
+      if (!this.ready(this.want)) {
+        this.cut = null;
+        return;
+      }
+      if (!this.cut || this.cut.at < t + 0.05) {
+        const l = leave(place, this.pos(this.cur, t));
+        this.cut = { at: Math.max(t, this.cur.t0) + l.wait, end: l.end };
+      }
+      if (this.cut.at > t + AHEAD) return;
+      this.change(this.want, this.cut.at, this.cut.end);
+      this.cut = null;
+    } else if (this.ending && this.cur.n === LAST && this.ready(CODA)) this.change(CODA, Math.max(t, this.cur.t0) + close(place, this.pos(this.cur, t)), true);
   }
 
-  private note(m: number, v: number, at: number, dur: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.dry || !this.wet) return;
-    const p = pick(m);
-    let buf = this.strings[p.string];
-    if (!buf) {
-      const d = (this.raw[p.string] ??= stringTone(STRINGS[p.string], RATE));
-      buf = this.strings[p.string] = ctx.createBuffer(1, d.length, RATE);
-      buf.copyToChannel(d, 0);
+  private pos(v: Voice, t: number): number {
+    return Math.max(0, t - v.t0) % PLACES[Math.min(LAST, v.n)].len;
+  }
+
+  /** Hand over at `at`. At the end of a loop the next one just follows; anywhere else they cross. */
+  private change(n: number, at: number, end: boolean): void {
+    if (!this.cur) return;
+    if (end) {
+      this.cur.src.stop(at);
+      this.next = this.voice(n, at);
+      return;
     }
-    const h = human(this.count++, m);
-    const t = Math.max(ctx.currentTime, at + h.late);
-    const s = ctx.createBufferSource();
-    s.buffer = buf;
-    s.playbackRate.value = p.rate;
-    const f = ctx.createBiquadFilter();
-    f.type = 'lowpass';
-    f.Q.value = 0.3;
-    f.frequency.value = brightness(m, v);
-    const g = ctx.createGain();
-    const peak = Math.pow(v * h.touch, 1.5) * 0.62;
-    // the dampers come down softly: the pedal is half down all the way through
-    const off = t + Math.max(0.25, dur);
-    g.gain.setValueAtTime(peak, t);
-    g.gain.setValueAtTime(peak, off);
-    g.gain.setTargetAtTime(0.0001, off, 0.28);
-    // low strings to the left, high ones to the right
-    const pan = ctx.createStereoPanner?.();
-    s.connect(f).connect(g);
-    if (pan) {
-      pan.pan.value = Math.min(0.45, Math.max(-0.45, (m - 62) / 60));
-      g.connect(pan);
-      pan.connect(this.dry);
-      pan.connect(this.wet);
-    } else {
-      g.connect(this.dry);
-      g.connect(this.wet);
+    // the first note of the new loop falls where the next phrase of the old one would have begun
+    this.hush(this.cur, at - CROSS, CROSS - 0.01);
+    this.next = this.voice(n, at - PLACES[n].lead);
+  }
+
+  private voice(n: number, at: number): Voice {
+    const ctx = this.ctx!;
+    const src = ctx.createBufferSource();
+    src.buffer = this.tapes.get(n)!.buf;
+    if (n !== CODA) {
+      // the file repeats itself outside these marks, so the turn is seamless whatever the decoder added
+      src.loop = true;
+      src.loopStart = PAD;
+      src.loopEnd = PAD + PLACES[n].len;
     }
-    s.start(t);
-    s.stop(off + 1.6);
+    const gain = ctx.createGain();
+    src.connect(gain).connect(this.bus!);
+    src.onended = () => gain.disconnect();
+    src.start(at, PAD);
+    return { n, src, gain, t0: at };
   }
 
-  /** Time of the next eighth note, so what happens in the game lands in the music. */
-  private grid(): number {
-    const ctx = this.ctx;
-    if (!ctx) return 0;
-    const t = ctx.currentTime + 0.02;
-    if (!this.now) return t;
-    const q = 30 / this.now.unit.bpm;
-    return this.now.t0 + Math.ceil((t - this.now.t0) / q) * q;
+  private hush(v: Voice, at: number, time: number): void {
+    v.gain.gain.setValueAtTime(1, at);
+    v.gain.gain.linearRampToValueAtTime(0, at + time);
+    v.src.stop(at + time + 0.02);
   }
 
-  private chord(): number[] {
-    return this.now?.unit.chord ?? [60, 64, 67];
+  /** Step back from a player who is stuck: half as loud, and as if from the next room. */
+  private step(t: number, want: number): void {
+    if (Math.abs(want - this.shade) < 0.02 && want !== 0) return;
+    if (want === this.shade) return;
+    // back in a moment, away over several seconds
+    const slow = want < this.shade ? 0.5 : 1.5;
+    this.shade = want;
+    this.bus!.gain.setTargetAtTime(LOUD * (1 - 0.5 * want), t, slow);
+    this.veil!.frequency.setTargetAtTime(20000 * Math.pow(0.075, want), t, slow);
   }
 
-  /** Water: the chord of the moment, rolled upward. */
-  drink(): void {
-    const c = this.chord();
-    const at = this.grid();
-    [...c.map((m) => m - 12), ...c, ...c.map((m) => m + 12)].forEach((m, i) => this.note(m, 0.4 + i * 0.012, at + i * 0.075, 2.4));
+  // ---------------------------------------------------------------- files
+
+  private ready(n: number): boolean {
+    return !!this.tapes.get(n)?.buf;
   }
 
-  /** The vine has reached somewhere new: one quiet high note, never more than one a bar. */
-  reach(k: number): void {
-    const ctx = this.ctx;
-    if (!ctx || !this.now || ctx.currentTime - this.lastCue < 1.8) return;
-    this.lastCue = ctx.currentTime;
-    const c = this.chord();
-    this.note(c[k % c.length] + 24, 0.2, this.grid(), 0.8);
+  /** Have this loop and the one after it at hand, and let go of the rest. */
+  private fetch(): void {
+    const near = [this.want, this.want < LAST ? this.want + 1 : CODA];
+    if (this.ending) near.push(0);
+    for (const n of near) {
+      this.load(n);
+      // one at a time, the most urgent first
+      if (!this.tapes.get(n)?.buf && !this.tapes.get(n)?.raw) break;
+    }
+    for (const n of this.tapes.keys()) if (!near.includes(n) && n !== this.cur?.n && n !== this.next?.n && !this.tapes.get(n)!.busy) this.tapes.delete(n);
   }
 
-  /** It fell: a few steps down, soft. */
-  fall(): void {
-    const c = this.chord();
-    const at = this.grid();
-    [...c].reverse().forEach((m, i) => this.note(m, 0.32 - i * 0.04, at + i * 0.14, 0.5));
+  private load(n: number): void {
+    let tape = this.tapes.get(n);
+    if (!tape) this.tapes.set(n, (tape = { raw: null, buf: null, busy: false, tries: 0, again: 0 }));
+    const it = tape;
+    if (it.buf || it.busy || it.tries >= TRIES || performance.now() < it.again) return;
+    if (it.raw && !this.ctx) return;
+    it.busy = true;
+    const work = it.raw && this.ctx ? this.decode(it, this.ctx) : this.download(it, n);
+    work
+      .catch(() => {
+        // no music is no reason to stop the game: try again a little later
+        it.raw = null;
+        it.tries++;
+        it.again = performance.now() + 1500 * 2 ** it.tries;
+      })
+      .finally(() => {
+        it.busy = false;
+      });
+  }
+
+  private async download(it: Tape, n: number): Promise<void> {
+    const r = await fetch(FILES[`./loops/${n === CODA ? CODA_FILE : PLACES[n].file}.mp3`]);
+    if (!r.ok) throw new Error(`${r.status}`);
+    it.raw = await r.arrayBuffer();
+  }
+
+  private async decode(it: Tape, ctx: AudioContext): Promise<void> {
+    it.buf = await ctx.decodeAudioData(it.raw!);
+    it.raw = null;
   }
 }

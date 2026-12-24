@@ -1,5 +1,5 @@
-// All sound is synthesised with Web Audio: no audio files. Started on the first click.
-// Here are the weather and the small noises of the garden; the piano lives in music.ts.
+// The weather and the small noises of the garden, all synthesised with Web Audio and started
+// on the first click. The piano piece is recorded and lives in music.ts.
 
 import { Music } from './music.ts';
 
@@ -29,7 +29,7 @@ export class Synth {
       const comp = ctx.createDynamicsCompressor();
       master.connect(comp).connect(ctx.destination);
       this.master = master;
-      // the piano keeps its own dynamics; this only catches a very full chord
+      // the recording keeps its own dynamics; this only catches its loudest chord under a splash
       const guard = ctx.createDynamicsCompressor();
       guard.threshold.value = -5;
       guard.ratio.value = 6;
@@ -90,8 +90,8 @@ export class Synth {
   setWeather(rain: number, wind: number, time: number): void {
     if (!this.ctx || !this.rainGain || !this.windGain || !this.windFilter) return;
     const t = this.ctx.currentTime;
-    this.rainGain.gain.setTargetAtTime(0.075 * rain, t, 0.5);
-    this.windGain.gain.setTargetAtTime(0.11 * wind, t, 0.6);
+    this.rainGain.gain.setTargetAtTime(0.036 * rain, t, 0.5);
+    this.windGain.gain.setTargetAtTime(0.07 * wind, t, 0.6);
     this.windFilter.frequency.setTargetAtTime(380 + 220 * Math.sin(time * 0.37) + 90 * Math.sin(time * 1.1), t, 0.3);
   }
 
@@ -150,16 +150,24 @@ export class Synth {
     this.burst(900, 2, 0.1, 0.05);
   }
 
-  /** Water: a drop falls in, and the piano rolls the chord it is on. */
+  /** A small glass bell: the garden's own voice, always on a note of the piece. */
+  private bell(m: number, peak: number, decay: number, delay: number): void {
+    const f = 440 * Math.pow(2, (m - 69) / 12);
+    this.tone(f, f, peak, decay, 'sine', delay);
+    this.tone(f * 3.01, f * 3, peak * 0.16, decay * 0.3, 'sine', delay);
+  }
+
+  /** Water: a drop falls in and bells run up. */
   drink(): void {
     this.tone(420, 980, 0.12, 0.11);
     this.tone(620, 1300, 0.08, 0.09, 'sine', 0.13);
-    this.music.drink();
+    const c = this.music.tones();
+    [...c, ...c.map((m) => m + 12), c[0] + 24].forEach((m, i) => this.bell(m + 12, 0.075 - i * 0.004, 0.9, 0.12 + i * 0.07));
   }
 
   fall(): void {
     this.burst(700, 0.8, 0.07, 0.22);
-    this.music.fall();
+    [...this.music.tones()].reverse().forEach((m, i) => this.bell(m, 0.085 - i * 0.012, 0.45, i * 0.13));
   }
 
   sprout(): void {

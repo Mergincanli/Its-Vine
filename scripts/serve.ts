@@ -10,6 +10,7 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json',
   '.wasm': 'application/wasm',
   '.png': 'image/png',
+  '.mp3': 'audio/mpeg',
 };
 
 export function serve(dir: string): Promise<{ url: string; server: Server }> {

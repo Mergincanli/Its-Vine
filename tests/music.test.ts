@@ -1,137 +1,219 @@
-// The piano piece and the way it follows the player.
-import { describe, expect, it } from 'vitest';
-import { Conductor } from '../src/audio/conductor.ts';
-import { STRINGS, pick, stringTone } from '../src/audio/piano.ts';
-import { BEATS, UNITS, finale, unit, waiting, type Unit } from '../src/audio/score.ts';
+// The recorded piece: its marks, when it moves on, and that the player of it does as told.
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOTICE, PATIENCE, ROOM, away, close, leave } from '../src/audio/conductor.ts';
+import { Music } from '../src/audio/music.ts';
+import { CODA, CODA_FILE, LAST, PAD, PLACES } from '../src/audio/places.ts';
+import { houseLevel } from '../src/level/house.ts';
 
-const all = Array.from({ length: BEATS * UNITS }, (_, i) => unit(i));
-const weight = (u: Unit) => u.notes.reduce((s, n) => s + n.v, 0);
+const file = (n: string) => `src/audio/loops/${n}.mp3`;
 
-describe('score', () => {
-  it('has eight units of two bars for every beat, all inside the keyboard', () => {
-    expect(all).toHaveLength(80);
-    for (const u of [...all, ...finale()]) {
-      expect(u.len).toBe(6);
-      for (const n of u.notes) {
-        expect(n.m).toBeGreaterThanOrEqual(24);
-        expect(n.m).toBeLessThanOrEqual(104);
-        expect(n.v).toBeGreaterThan(0);
-        expect(n.v).toBeLessThan(1);
-        expect(n.t).toBeLessThan(6);
-      }
+describe('places', () => {
+  it('there is a loop for every beat, a closing phrase, and nothing else', () => {
+    expect(PLACES).toHaveLength(houseLevel().beats.length);
+    const want = [...PLACES.map((p) => p.file), CODA_FILE];
+    for (const n of want) expect(existsSync(file(n)), n).toBe(true);
+    expect(readdirSync('src/audio/loops').sort()).toEqual(want.map((n) => `${n}.mp3`));
+  });
+
+  it('is small: the first loop comes with the game, the rest one at a time', () => {
+    expect(statSync(file(PLACES[0].file)).size).toBeLessThan(300_000);
+    for (const p of PLACES) expect(statSync(file(p.file)).size, p.file).toBeLessThan(800_000);
+  });
+
+  it('marks are in order and inside the loop', () => {
+    for (const p of PLACES) {
+      const all = [...p.phrases, ...p.halves].sort((a, b) => a - b);
+      expect(all[0], p.file).toBeGreaterThan(p.lead);
+      expect(all[all.length - 1], p.file).toBeLessThan(p.len);
+      for (let i = 1; i < all.length; i++) expect(all[i] - all[i - 1], p.file).toBeGreaterThan(2);
     }
-  });
-
-  it('grows from one note to two full hands', () => {
-    expect(all[0].notes.filter((n) => n.v > 0.4)).toHaveLength(1);
-    expect(all[1].notes.filter((n) => n.v > 0.4)).toHaveLength(2);
-    expect(all[2].notes.filter((n) => n.v > 0.4)).toHaveLength(3);
-    const mean = (b: number) => all.slice(b * UNITS, (b + 1) * UNITS).reduce((s, u) => s + weight(u), 0) / UNITS;
-    for (let b = 0; b < 9; b++) expect(mean(9), `beat ${b}`).toBeGreaterThan(mean(b));
-  });
-
-  it('is consonant: held notes are almost never a semitone apart', () => {
-    let rough = 0;
-    let pairs = 0;
-    for (const { notes } of all)
-      for (let a = 0; a < notes.length; a++)
-        for (let b = a + 1; b < notes.length; b++) {
-          const over = Math.min(notes[a].t + notes[a].d, notes[b].t + notes[b].d) - Math.max(notes[a].t, notes[b].t);
-          if (over < 0.4) continue;
-          pairs++;
-          const k = Math.abs(notes[a].m - notes[b].m);
-          if (k === 1 || k === 13) rough++;
-        }
-    expect(rough / pairs).toBeLessThan(0.006);
   });
 });
 
 describe('conductor', () => {
-  it('plays on only when the player gets on', () => {
-    const c = new Conductor();
-    c.reset(0);
-    c.progress(0, 0);
-    c.next();
-    expect(c.at).toBe(0);
-    for (let i = 0; i < 5; i++) c.next();
-    expect(c.at).toBe(0);
-    c.progress(0, 0.2);
-    c.next();
-    expect(c.at).toBe(1);
+  it('leaves only at the start of a phrase or at the end, and never keeps anyone waiting', () => {
+    let longest = 0;
+    PLACES.forEach((p, n) => {
+      for (let pos = 0; pos < p.len; pos += 0.05) {
+        const { wait, end } = leave(p, pos);
+        const at = (pos + wait) % p.len;
+        const marks = [0, p.len, ...p.phrases, ...p.halves];
+        expect(Math.min(...marks.map((m) => Math.abs(m - at))), `${p.file} ${pos}`).toBeLessThan(1e-6);
+        expect(end).toBe(Math.abs(pos + wait - p.len) < 1e-6);
+        expect(wait).toBeGreaterThanOrEqual(NOTICE - 1e-9);
+        // underground there are only a few notes to hold on to
+        if (n > 0) longest = Math.max(longest, wait);
+        else expect(wait).toBeLessThan(9.5);
+      }
+    });
+    expect(longest).toBeLessThanOrEqual(PATIENCE + 0.1);
   });
 
-  it('gets quieter and quieter while the player is stuck, and then nearly stops', () => {
-    for (let b = 0; b < BEATS; b++) {
-      const w = Array.from({ length: 13 }, (_, n) => weight(waiting(b * UNITS + 3, n)));
-      expect(w[0]).toBeGreaterThan(w[1]);
-      expect(w[1]).toBeGreaterThan(w[2]);
-      const late = w.slice(5).reduce((s, v) => s + v, 0) / 8;
-      expect(late).toBeLessThan(w[0] * 0.15);
-      // never the same two bars twice running
-      for (let n = 0; n < 5; n++) expect(JSON.stringify(waiting(b * UNITS, n).notes)).not.toBe(JSON.stringify(waiting(b * UNITS, n + 1).notes));
+  it('closes at the end of the last loop, with room for the finale', () => {
+    const p = PLACES[LAST];
+    for (let pos = 0; pos < p.len; pos += 0.1) {
+      const left = close(p, pos);
+      expect(left).toBeGreaterThanOrEqual(ROOM);
+      const rounds = (pos + left) / p.len;
+      expect(rounds).toBeCloseTo(Math.round(rounds), 6);
     }
   });
 
-  it('starts each stretch at its beginning and never goes back', () => {
-    const c = new Conductor();
-    c.reset(0);
-    c.progress(0, 0.4);
-    c.next();
-    c.progress(3, 0.6);
-    c.next();
-    expect(c.at).toBe(3 * UNITS);
-    c.progress(1, 0);
-    const was = c.at;
-    c.next();
-    expect(c.at).toBeGreaterThanOrEqual(was);
-  });
-
-  it('plays the last page once and ends', () => {
-    const c = new Conductor();
-    c.reset(9);
-    c.finish();
-    let n = 0;
-    while (c.next()) n++;
-    expect(n).toBe(finale().length);
-    expect(c.finished).toBe(true);
+  it('steps back only from somebody who is really stuck', () => {
+    expect(away(0)).toBe(0);
+    expect(away(13)).toBe(0);
+    expect(away(27)).toBeCloseTo(0.5, 1);
+    expect(away(60)).toBe(1);
   });
 });
 
-describe('piano', () => {
-  it('is in tune and clean on every string', () => {
-    const rate = 32000;
-    for (const m of [STRINGS[2], STRINGS[8], STRINGS[14], STRINGS[20]]) {
-      const d = stringTone(m, rate);
-      let peak = 0;
-      for (const v of d) {
-        expect(Number.isFinite(v)).toBe(true);
-        peak = Math.max(peak, Math.abs(v));
-      }
-      expect(peak).toBeLessThanOrEqual(0.95);
-      expect(Math.abs(d[0])).toBeLessThan(0.01);
-      expect(Math.abs(d[d.length - 1])).toBeLessThan(0.01);
-      // pitch from the phase of the first partial, half a second apart
-      const f = 440 * Math.pow(2, (m - 69) / 12);
-      const at = (s: number) => {
-        let re = 0;
-        let im = 0;
-        const n = Math.round(rate * 0.12);
-        for (let i = 0; i < n; i++) {
-          const w = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / n);
-          const a = (2 * Math.PI * f * (s * rate + i)) / rate;
-          re += d[Math.round(s * rate) + i] * w * Math.cos(a);
-          im -= d[Math.round(s * rate) + i] * w * Math.sin(a);
-        }
-        return Math.atan2(im, re);
+// A clock and a few nodes that only write down what they were told.
+interface Src { n: number; start: number; stop: number; loop: boolean; loopStart: number; loopEnd: number; gain: [string, number, number][] }
+function desk() {
+  const made: Src[] = [];
+  const param = (log: [string, number, number][] = []) => ({ value: 0, setValueAtTime: (v: number, t: number) => log.push(['set', v, t]), linearRampToValueAtTime: (v: number, t: number) => log.push(['ramp', v, t]), setTargetAtTime: (v: number, t: number) => log.push(['to', v, t]) });
+  const bus: [string, number, number][] = [];
+  let gains = 0;
+  const ctx = {
+    currentTime: 0,
+    state: 'running',
+    createGain: () => {
+      const log = gains++ ? [] : bus;
+      const g = { gain: param(log), log, connect: (x: unknown) => x, disconnect: () => undefined };
+      return g;
+    },
+    createBiquadFilter: () => ({ type: '', Q: param(), frequency: param(), connect: (x: unknown) => x }),
+    createBufferSource: () => {
+      const s = { n: -1, start: -1, stop: Infinity, loop: false, loopStart: 0, loopEnd: 0, gain: [] as [string, number, number][] };
+      made.push(s);
+      return {
+        set buffer(b: { n: number }) { s.n = b.n; },
+        set loop(v: boolean) { s.loop = v; },
+        set loopStart(v: number) { s.loopStart = v; },
+        set loopEnd(v: number) { s.loopEnd = v; },
+        connect: (g: { log: [string, number, number][] }) => ((s.gain = g.log), g),
+        start: (t: number) => (s.start = t),
+        stop: (t: number) => (s.stop = Math.min(s.stop, t)),
       };
-      let dp = at(0.24) - at(0.2);
-      dp -= Math.round(dp / (2 * Math.PI)) * 2 * Math.PI;
-      const cents = (1200 / Math.log(2)) * Math.log(1 + dp / (2 * Math.PI * 0.04) / f);
-      expect(Math.abs(cents), `string ${m}`).toBeLessThan(6);
+    },
+    decodeAudioData: async (raw: { n: number }) => ({ n: raw.n }),
+  };
+  return { ctx, made, bus };
+}
+
+describe('music', () => {
+  let broken: Set<number>;
+  let asked: number[];
+  beforeEach(() => {
+    broken = new Set();
+    asked = [];
+    vi.stubGlobal('fetch', async (url: string) => {
+      const n = Number(/(\d\d)-[a-z-]+\.mp3/.exec(url)![1]) - 1;
+      asked.push(n);
+      return { ok: !broken.has(n), status: 404, arrayBuffer: async () => ({ n }) };
+    });
+  });
+  afterEach(() => void vi.unstubAllGlobals());
+
+  async function run(m: Music, d: ReturnType<typeof desk>, seconds: number, stuck = 0): Promise<void> {
+    const end = d.ctx.currentTime + seconds;
+    while (d.ctx.currentTime < end) {
+      m.update(stuck);
+      await Promise.resolve();
+      await Promise.resolve();
+      if (Math.round(d.ctx.currentTime * 60) % 30 === 0) await new Promise((r) => setImmediate(r));
+      d.ctx.currentTime += 1 / 60;
     }
+  }
+
+  function begin(beat = 0) {
+    const d = desk();
+    const m = new Music();
+    m.attach(d.ctx as unknown as AudioContext, {} as AudioNode);
+    m.play(beat);
+    return { d, m };
+  }
+
+  it('repeats a loop inside its padding until the player gets further', async () => {
+    const { d, m } = begin();
+    await run(m, d, 120);
+    expect(d.made).toHaveLength(1);
+    expect(d.made[0]).toMatchObject({ n: 0, loop: true, stop: Infinity });
+    expect(d.made[0].loopStart).toBe(PAD);
+    expect(d.made[0].loopEnd - d.made[0].loopStart).toBeCloseTo(PLACES[0].len, 9);
+    // only this loop and the next one were fetched
+    expect(asked).toEqual([0, 1]);
   });
 
-  it('never bends a string by more than a semitone and a half', () => {
-    for (let m = 26; m <= 96; m++) expect(Math.abs(Math.log2(pick(m).rate) * 12)).toBeLessThanOrEqual(2.01);
+  it('crosses on a phrase: the new first note falls where the old phrase would have begun', async () => {
+    const { d, m } = begin(3);
+    await run(m, d, 7);
+    m.reach(4);
+    await run(m, d, 8);
+    const [a, b] = d.made;
+    expect(b.n).toBe(4);
+    const pos = b.start + PLACES[4].lead - a.start;
+    expect(PLACES[3].phrases[0]).toBeCloseTo(pos, 3);
+    // the old one is silent before that note, and was untouched until just before it
+    expect(a.gain.map((g) => g[0])).toEqual(['set', 'ramp']);
+    expect(a.gain[1][2]).toBeLessThan(b.start + PLACES[4].lead);
+    expect(a.gain[0][2]).toBeGreaterThan(b.start + PLACES[4].lead - 0.35);
+  });
+
+  it('skips stretches that are already behind, and never goes back', async () => {
+    const { d, m } = begin(1);
+    await run(m, d, 2);
+    m.reach(2);
+    await run(m, d, 0.5);
+    m.reach(4);
+    m.reach(3);
+    await run(m, d, 20);
+    expect(d.made.map((s) => s.n)).toEqual([1, 4]);
+    expect(m.state().place).toBe(4);
+  });
+
+  it('plays on while the next file is missing, and tries again', async () => {
+    broken.add(1);
+    const { d, m } = begin();
+    await run(m, d, 1);
+    m.reach(1);
+    await run(m, d, 30);
+    expect(m.state().place).toBe(0);
+    expect(d.made).toHaveLength(1);
+    expect(d.made[0].stop).toBe(Infinity);
+    broken.clear();
+    const later = performance.now() + 60_000;
+    vi.spyOn(performance, 'now').mockReturnValue(later);
+    await run(m, d, 15);
+    vi.restoreAllMocks();
+    expect(m.state().place).toBe(1);
+  });
+
+  it('ends after the last loop, joined without a gap, and then keeps quiet', async () => {
+    const { d, m } = begin(LAST);
+    await run(m, d, 20);
+    m.finish();
+    await run(m, d, 60);
+    const [a, b] = d.made;
+    expect(d.made).toHaveLength(2);
+    expect(b).toMatchObject({ n: CODA, loop: false });
+    expect(a.stop).toBeCloseTo(b.start, 9);
+    expect((b.start - a.start) % PLACES[LAST].len).toBeCloseTo(0, 3);
+    // the first loop is ready again for another climb
+    expect(asked).toContain(0);
+    m.play(0);
+    await run(m, d, 2);
+    expect(d.made[2].n).toBe(0);
+  });
+
+  it('is softer for a player who is stuck and comes back at once', async () => {
+    const { d, m } = begin(2);
+    await run(m, d, 1);
+    const full = d.bus[d.bus.length - 1][1];
+    await run(m, d, 1, 60);
+    expect(d.bus[d.bus.length - 1][1]).toBeCloseTo(full / 2, 5);
+    await run(m, d, 0.1, 0);
+    expect(d.bus[d.bus.length - 1][1]).toBeCloseTo(full, 5);
   });
 });

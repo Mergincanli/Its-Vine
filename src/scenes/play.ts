@@ -242,14 +242,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     replay = unpackInputs(data.data);
   }
 
-  // strings are worked out between frames, long before anyone needs them
-  if (!sandbox) {
-    if (phase === 'play') synth.music.play(sim.beat);
-    const work = (): void => {
-      if (synth.music.prepare()) setTimeout(work, 50);
-    };
-    if (!mode.mute) setTimeout(work, 300);
-  }
+  // from here on the music fetches what it will need next, long before the first click
+  if (!sandbox && !mode.mute) synth.music.play(sim.beat);
 
   function restart(beat?: number): void {
     sim.free();
@@ -262,7 +256,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     trail.reset();
     prog.reset(sim.beat);
     guide.reset();
-    if (!sandbox) synth.music.play(sim.beat);
+    if (!sandbox && !mode.mute) synth.music.play(sim.beat);
     replayAt = 0;
     keyPos = sim.beat;
     phase = 'play';
@@ -351,7 +345,6 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
   function endOpening(): void {
     phase = 'play';
-    synth.music.play(0);
     phaseT = 0;
     keyPos = 0;
     snapCamera();
@@ -381,8 +374,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     lantern = { x: input.x, y: input.y };
     if (!sandbox) {
       prog.step(sim);
-      synth.music.conductor.progress(sim.beat, prog.within(sim.beat));
-      if (prog.gained) synth.music.reach(prog.at);
+      synth.music.reach(sim.beat);
     }
     guide.step(sim, prog, DT);
     open = clamp(open + (outside(sim) ? DT : -DT) * 1.2, 0, 1);
@@ -448,7 +440,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           phaseT = 0;
           from.x = cam.x;
           from.y = cam.y;
-          synth.music.conductor.finish();
+          synth.music.finish();
           break;
         default:
           break;
@@ -516,7 +508,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       }
     } else weatherAmt = Math.min(1, weatherAmt + dt * 0.6);
     const wet = weatherKind === 'rain' || weatherKind === 'slant' ? weatherAmt : 0;
-    synth.music.update();
+    synth.music.update(phase === 'play' ? prog.stuck : 0);
     synth.setWeather(wet * (cam.y > 0 ? 1 : 0.25), weatherKind === 'wind' ? weatherAmt : weatherKind === 'snow' ? weatherAmt * 0.4 : 0.08, stage.time);
     const want = sim.lantern.grow && !sim.nibbled ? 1 : 0;
     bright += (want - bright) * (1 - Math.exp(-dt * 10));
@@ -926,6 +918,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     setPhaseTime(t: number) {
       phaseT = t;
     },
+    music: () => synth.music.state(),
     stats: () => ({ ...stage.stats, quality: stage.quality, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
   };
   w.__ready = true;

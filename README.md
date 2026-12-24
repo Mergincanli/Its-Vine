@@ -4,8 +4,9 @@ A six-minute, mouse-only 2D physics game for desktop browsers. You steer a growi
 a small lantern, from a seed under the pavement, up the front of a brownstone, to an empty
 window box under the roof, where it blooms.
 
-The vine is a chain of jointed physics bodies. Everything you see is drawn by code and every
-sound is synthesised: there are no image, font or audio files.
+The vine is a chain of jointed physics bodies. Everything you see is drawn by code: there are
+no image or font files. The piano piece, "A Windowful of Sun", is recorded and follows the
+player up the house; every other sound is synthesised.
 
 ## Play
 
@@ -51,7 +52,8 @@ npm run build
 ```
 
 `npm run build` type-checks and writes a static site to `dist/`. The first load is about
-1.5 MB gzipped (most of it the physics engine's WebAssembly, inlined).
+1.5 MB gzipped (most of it the physics engine's WebAssembly, inlined) and 0.7 MB of music. The
+other 5 MB of music follow during play, one loop ahead of the player.
 
 On a machine that stays under about 48 frames a second during play the game lowers its own sharpness in
 steps (`?debug=1` shows the current level). It never slows the simulation to look better.
@@ -63,7 +65,7 @@ npm test
 The tests run headlessly in Node: the feel targets for the vine, the length budget, the
 rootlet rules, the insect rules, every recorded solution, that each solid's drawing covers its
 collider, that growth never stops in silence, that everything the vine holds on to is marked,
-that no foreground leaf hides the way on, and the piano piece.
+that no foreground leaf hides the way on, and the way the music follows the player.
 
 ## Deploy
 
@@ -101,7 +103,7 @@ src/sim/        the simulation: pure TypeScript, no DOM, fixed 60 Hz, determinis
   insects.ts      beetles, moths, the birds on the wire
   pilot.ts        a waypoint pilot that drives the sim through the lantern and two buttons
   replay.ts       packs and plays back per-step input
-  progress.ts     how far along the player is, for the music and the firefly
+  progress.ts     how far along the player is, for the firefly and the music
   config.ts       every tunable, plus the TITLE and CREDIT constants
   dmath.ts        deterministic sin, cos and atan2, so replays match in every browser
 src/level/
@@ -115,14 +117,14 @@ src/level/
 src/art/        the look: palette roles and keys, the lock, scrolls, the shape kit
 src/render/     three.js: the 4:5 stage, parallax layers, stepped light, wet street, finish
 src/scenes/     the game (also sandbox, debug, watch) and the gallery
-src/audio/      Web Audio synthesis
-  score.ts        the piano piece as data
-  conductor.ts    decides what is played next from the player's progress
-  piano.ts        the felt piano: struck strings and a room, computed
-  music.ts        books the notes; synth.ts has the weather and the small noises
+src/audio/      sound
+  loops/          the piano piece: a loop for each beat and a closing phrase
+  places.ts       their lengths, phrase starts and the notes that fit
+  conductor.ts    decides when the piece moves on
+  music.ts        fetches and plays the loops; synth.ts has the weather and the small noises
 replays/        recorded solutions: one per beat, the full run, two sandbox proofs
 scripts/        solve (regenerate replays), shots (screenshots), tune (measure the feel),
-                stuck (clumsy players), music (render the piece), route (the way up)
+                stuck (clumsy players), loops (make the music files), route (the way up)
 tests/          vitest
 ```
 
@@ -160,14 +162,20 @@ hydrangeas, morning glories, toadstools, sunflowers and so on), and `src/level/p
 each stretch its own mix. Flowers have their own colour roles, so the same bush is pink at the
 door, violet in the wind and gold at sunrise. They open a little wider as the vine passes.
 
-**The music.** `src/audio/score.ts` is an original waltz for felt piano, eight units of two
-bars for each of the ten stretches. The next unit is played only once the player has got
-further. Underground there is one note, then two, then three; the street gets the first whole
-tune; each later stretch has its own key and left hand; the finale plays it in full. A player
-who is stuck hears the left hand wait on the chord, thinner each time, until it is almost
-silent. Drinking rolls the current chord and falling walks down it, so the game is always in
-tune with the piece. `node scripts/music.ts out.wav` renders it as a player would hear it and
-measures loudness and harmony (`--stuck` for somebody who gets nowhere).
+**The music.** The piece came as ten 48 kHz WAV loops, one for each beat. The next one starts
+once the player has got there, at the start of a phrase (at most about six seconds later, nine
+underground), with a crossfade of 0.3 s; at the end of a loop it simply follows. A player who is
+stuck for 14 seconds hears the piano step back, half as loud and as if from the next room,
+until they get further. The finale lets the last loop finish and adds the closing phrase. Water
+and falls answer on bells tuned to the section. If a file does not arrive, the loop before it
+plays on and the game tries again.
+
+`node scripts/loops.ts <folder>` turns the WAVs into the files in `src/audio/loops/` (it needs
+ffmpeg). Each file repeats a quarter of a second of its other end on both sides, so the silence
+an MP3 encoder adds is never heard. The delivered loops leave out the final cadence. The closing
+phrase is therefore made from the sunrise loop: its first bars once more, with the last chord
+left to ring. With the full recording, `node scripts/loops.ts <folder> ItsVine_Full.wav` cuts
+the real one. The phrase starts in `src/audio/places.ts` were measured from the recordings.
 
 **Clumsy players.** `node scripts/stuck.ts` lets bots with poor aim loose in every stretch and
 reports each time holding the button did nothing for more than a second.
