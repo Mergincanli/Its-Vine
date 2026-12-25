@@ -15,7 +15,7 @@ player up the house; every other sound is synthesised.
 | Move the pointer | Moves the lantern. The tip leans toward it. |
 | Hold left button | Grow toward the lantern. |
 | Hold right button | Wither back from the tip. |
-| Hold both for 1 second | Re-sprout at the last water. |
+| Hold both for 1 second | Re-sprout at the last checkpoint. |
 
 A pen works too: the tip grows and the barrel button withers back. There is no keyboard.
 
@@ -23,6 +23,10 @@ A pen works too: the tip grows and the barrel button withers back. There is no k
 
 Nothing is explained in words, so everything has a sign:
 
+- **Gold means go there.** A bud stands at every checkpoint and the next one glows. When the vine
+  reaches it the flower opens, and a light runs along the way up to the next bud. If that one is
+  out of sight the camera goes along to look and comes back (a click calls it back sooner). While
+  it is out of the frame, a gold mark at the frame's edge points to it.
 - **Moss means hold.** The same fresh green in every level grows on each face that will carry
   the vine, and nowhere else. It lights up as the lantern or the tip comes near.
 - **A running glint** means slick. **Stripes** mean bouncy.
@@ -112,19 +116,20 @@ src/level/
   dress.ts        draws the level's art from that same record
   plant.ts        the planting: a garden of its own for every stretch
   edges.ts        every face that holds, for the moss and the glow
+  buds.ts         the checkpoints a player sees, and the way from anywhere to the next
   veil.ts         draws the foreground leaves aside where they would hide the way
   route.ts        the way up, written by scripts/route.ts
 src/art/        the look: palette roles and keys, the lock, scrolls, the shape kit
-src/render/     three.js: the 4:5 stage, parallax layers, stepped light, wet street, finish
+src/render/     waymarks (the gold buds and the camera trip), guide (aim, ring, firefly); three.js: the 4:5 stage, parallax layers, stepped light, wet street, finish
 src/scenes/     the game (also sandbox, debug, watch) and the gallery
 src/audio/      sound
   loops/          the piano piece: a loop for each beat and a closing phrase
   places.ts       their lengths, phrase starts and the notes that fit
   conductor.ts    decides when the piece moves on
   music.ts        fetches and plays the loops; synth.ts has the weather and the small noises
-replays/        recorded solutions: one per beat, the full run, two sandbox proofs
+replays/        recorded solutions: one per beat, a second way for beat 3, the full run, two sandbox proofs
 scripts/        solve (regenerate replays), shots (screenshots), tune (measure the feel),
-                stuck (clumsy players), loops (make the music files), route (the way up)
+                stuck (clumsy players), lost (players who do not know the way), loops (make the music files), route (the way up)
 tests/          vitest
 ```
 
@@ -180,6 +185,15 @@ the real one. The phrase starts in `src/audio/places.ts` were measured from the 
 **Clumsy players.** `node scripts/stuck.ts` lets bots with poor aim loose in every stretch and
 reports each time holding the button did nothing for more than a second.
 
+**Lost players.** `node scripts/lost.ts --who=up` lets loose bots who only know that up is good;
+`--who=bud` bots follow the light, badly. It counts who reaches the next checkpoint and how long
+that takes (`--show` says where the others were).
+
+**Checkpoints.** The stretch a player is in follows from where the vine is. The next stretch
+counts as soon as the tip touches it. Any later one counts once the vine holds on there, and
+skipped water is made up for, so no way up can leave the game behind the player. Each stretch is
+a checkpoint from its first hold, and a vine that lies a storey below it comes up there again.
+
 **The wet street** is a post pass that mirrors everything above the kerb line, darkens it,
 smears it sideways and ripples it.
 
@@ -198,6 +212,8 @@ per-beat table.
   `node scripts/shots.ts beats finale`.
 - `npm run style` measures the beat screenshots last saved in `shots/` against the style rules: the share of the key
   colour, the share of light, the number of separate reds.
+- `node scripts/reveal.ts [beat ...]` shows what happens at a checkpoint, and
+  `node scripts/reveal-check.ts` tries the camera trip with a real mouse.
 - `node scripts/frames.ts <dir> <tick,tick,...>` and `node scripts/still.ts <out.png>
   opening|finale <seconds>` grab single moments.
 

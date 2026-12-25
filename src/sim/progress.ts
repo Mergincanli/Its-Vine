@@ -1,6 +1,7 @@
 // How far along the way up the player is, and how long it has been since they got any further.
 // The guide reads it, and the music steps back by it. It watches the sim and never touches it.
 
+import { BUDS, HOME, OFF } from '../level/buds.ts';
 import { ROUTE } from '../level/route.ts';
 import { DT } from './config.ts';
 import type { Sim } from './sim.ts';
@@ -81,6 +82,11 @@ export class Progress {
     const t = sim.tipPoint();
     const dry = this.thirst(sim);
     if (dry) return [t.x, t.y, (t.x + dry.x) / 2, Math.max(t.y, dry.y) + 0.7, dry.x, dry.y + 0.1];
+    // off the known way: straight over to the next checkpoint
+    if (Math.hypot(ROUTE[this.at][0] - t.x, ROUTE[this.at][1] - t.y) > OFF) {
+      const b = BUDS.find((q) => q.opens !== null && q.opens > sim.beat) ?? HOME;
+      return [t.x, t.y, (t.x + b.x) / 2, (t.y + b.y) / 2 + 0.4, b.x, b.y + 0.3];
+    }
     const pts = [t.x, t.y];
     for (let i = this.at + 2; i < N; i++) {
       pts.push(ROUTE[i][0], ROUTE[i][1]);

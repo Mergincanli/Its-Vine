@@ -309,7 +309,7 @@ export class Guide {
   }
 
   /** A small mouse with the button to press lit up, and a sign of what it does. */
-  drawLesson(pen: Pen, sim: Sim, cx: number, cy: number, lx: number, ly: number, time: number): void {
+  drawLesson(pen: Pen, sim: Sim, cx: number, cy: number, lx: number, ly: number, time: number, keep: { x: number; y: number } | null = null): void {
     if (!this.lesson || this.lessonA <= 0.01) return;
     const t = sim.segs.length ? sim.tipPoint() : { x: cx, y: cy };
     // beside the tip, on the side the lantern is not
@@ -318,6 +318,7 @@ export class Guide {
     const x = clamp(t.x + side * 1.55, cx - 5, cx + 5);
     let y = clamp(t.y + 0.5, cy - 6.2, cy + 6.2);
     if (Math.hypot(x - lx, y - ly) < 1.3) y = ly + (ly > cy ? -1.5 : 1.5);
+    if (keep && Math.hypot(x - keep.x, y - keep.y) < 1.4) y = keep.y + (y > keep.y ? 1.5 : -1.5);
     const a = this.lessonA;
     const press = Math.sin(time * 5) > -0.2 ? 1 : 0;
     const w = 0.3;

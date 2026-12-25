@@ -2,6 +2,7 @@
 // can be finished, so rerun this after every physics or level change.
 //   node scripts/solve.ts 3            one beat, started the way ?beat=3 starts
 //   node scripts/solve.ts all          every beat on its own
+//   node scripts/solve.ts swing        the balcony level the bold way
 //   node scripts/solve.ts full         the whole run from the seed
 // Options: --viz x0,y0,x1,y1   --from tick   --every n   --nowrite
 import { writeFileSync } from 'node:fs';
@@ -10,7 +11,7 @@ import { loadPhysics } from '../src/sim/physics.ts';
 import { runPilot, toReplay, type Pilot, type Script } from '../src/sim/pilot.ts';
 import { Sim } from '../src/sim/sim.ts';
 import { houseLevel } from '../src/level/house.ts';
-import { BEAT_SCRIPTS } from '../src/level/solutions.ts';
+import { BEAT_SCRIPTS, beat3swing } from '../src/level/solutions.ts';
 import { strobeSvg, svgToPng } from './viz.ts';
 
 const R = await loadPhysics();
@@ -23,11 +24,11 @@ const opt = (name: string): string | undefined => {
 const OUT = process.env.VIZ ?? '/tmp/claude-0/s/647297220476/scratchpad/viz';
 const level = houseLevel();
 
-async function runBeat(n: number): Promise<boolean> {
+async function runBeat(n: number, way = BEAT_SCRIPTS[n], name = `beat${n}`): Promise<boolean> {
   const sim = new Sim(R, level, DEFAULT_CONFIG, { beat: n });
   const done = () => (n === 9 ? sim.state === 'done' : sim.beat > n);
   const script = function* (p: Pilot): Script {
-    const g = BEAT_SCRIPTS[n](p);
+    const g = way(p);
     for (;;) {
       const r = g.next();
       if (r.done) return;
@@ -46,7 +47,7 @@ async function runBeat(n: number): Promise<boolean> {
     await svgToPng(strobeSvg(level, run.frames.filter((f) => f.tick >= from && f.tick <= Number(opt('to') ?? 1e9)), { x0, y0, x1, y1, scale: Number(opt('scale') ?? 70) }), `${OUT}/beat${n}.png`);
   }
   if (ok && !args.includes('--nowrite')) {
-    writeFileSync(`replays/beat${n}.json`, JSON.stringify(toReplay('house', n, run, n === 9 ? { state: 'done' } : { beat: n + 1 })));
+    writeFileSync(`replays/${name}.json`, JSON.stringify(toReplay('house', n, run, n === 9 ? { state: 'done' } : { beat: n + 1 })));
   }
   sim.free();
   return ok;
@@ -85,7 +86,10 @@ if (what === 'map') {
 } else if (what === 'all') {
   let all = true;
   for (let n = 0; n < BEAT_SCRIPTS.length; n++) all = (await runBeat(n)) && all;
+  all = (await runBeat(3, beat3swing, 'beat3-swing')) && all;
   process.exit(all ? 0 : 1);
+} else if (what === 'swing') {
+  process.exit((await runBeat(3, beat3swing, 'beat3-swing')) ? 0 : 1);
 } else {
   process.exit((await runBeat(Number(what))) ? 0 : 1);
 }

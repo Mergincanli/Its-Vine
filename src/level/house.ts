@@ -44,6 +44,8 @@ export const G = {
   // stays out of reach of a tower grown at the front door.
   balcony: { x0: 2.7, x1: 5.7, y0: 11.4, y1: 11.58 },
   awning1: { x0: 2.45, x1: 5.95, y0: 12.95, y1: 13.45 },
+  // An iron arm for a flower basket, half way to the downpipe: the easy way over, for those who do not swing.
+  arm: { x0: 6.8, x1: 7.25, y0: 12.0, y1: 12.12 },
   // The downpipe jogs sideways at its foot: a ledge to swing to.
   jog: { x0: 6.6, x1: 8.2, y0: 9.6, y1: 9.8 },
   pipe: { x0: 8.0, x1: 8.2, y0: 9.8, y1: 13.6 },
@@ -67,6 +69,8 @@ export const G = {
   twin: { x: 12.6, arm: 0.72, armY0: 20.3, armY1: 20.44, headY: 19.9 },
   // roof
   cornice: { x0: 1.8, x1: 10.2, y0: 20.6, y1: 21.4 },
+  /** Ice under the cornice: the bare wall is no way up to the roof. */
+  ice: { x0: 1.8, x1: 9.95, y0: 20.42, y1: 20.6 },
   snowC: { x0: 8.9, x1: 10.25, y0: 21.4, y1: 21.56 },
   hip: { bx: 9.8, by: 21.4, tx: 9.1, ty: 25.8 },
   deck: { x0: 2.9, x1: 9.1, y: 25.8 },
@@ -157,6 +161,7 @@ export function houseLevel(): Level {
   add(box('surround', 'surround', 'grip', G.surround.x0, G.surround.y0, G.surround.x1, G.surround.y1));
   add(box('balcony', 'balcony', 'grip', G.balcony.x0, G.balcony.y0, G.balcony.x1, G.balcony.y1, { rail: 0.8 }));
   add(poly('awning-1', 'awning', 'bounce', [G.awning1.x0, G.awning1.y0, G.awning1.x1, G.awning1.y0, G.awning1.x1 - 0.25, G.awning1.y1, G.awning1.x0 + 0.25, G.awning1.y1]));
+  add(box('basket-arm', 'basket-arm', 'grip', G.arm.x0, G.arm.y0, G.arm.x1, G.arm.y1));
   add(box('downpipe', 'downpipe', 'grip', G.pipe.x0, G.pipe.y0, G.pipe.x1, G.pipe.y1));
   add(box('pipe-jog', 'pipe-jog', 'grip', G.jog.x0, G.jog.y0, G.jog.x1, G.jog.y1));
   add(box('gutter', 'gutter', 'grip', G.gutter.x0, G.gutter.y0, G.gutter.x1, G.gutter.y1));
@@ -195,6 +200,7 @@ export function houseLevel(): Level {
 
   // ---------------------------------------------------------------- beats 8 and 9: cornice and roof
   add(box('cornice', 'cornice', 'grip', G.cornice.x0, G.cornice.y0, G.cornice.x1, G.cornice.y1));
+  add(box('cornice-ice', 'icicles', 'slip', G.ice.x0, G.ice.y0, G.ice.x1, G.ice.y1));
   add(box('snow-cornice', 'snow-cap', 'slip', G.snowC.x0, G.snowC.y0, G.snowC.x1, G.snowC.y1));
   add(box('snow-cornice-2', 'snow-cap', 'slip', 3.0, G.cornice.y1, 5.6, G.cornice.y1 + 0.16));
   // The hip: the roof's right edge, slated. A strip of slates you can cling to.

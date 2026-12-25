@@ -165,6 +165,20 @@ export class Synth {
     [...c, ...c.map((m) => m + 12), c[0] + 24].forEach((m, i) => this.bell(m + 12, 0.075 - i * 0.004, 0.9, 0.12 + i * 0.07));
   }
 
+  /** A checkpoint's flower opens: a quick run up the chord. */
+  opens(): void {
+    const c = this.music.tones();
+    this.burst(3200, 0.8, 0.045, 0.3);
+    [c[0], c[1], c[2], c[0] + 12, c[1] + 12, c[2] + 12].forEach((m, i) => this.bell(m + 12, 0.07 - i * 0.004, 1.1, i * 0.055));
+  }
+
+  /** The light has reached the next bud: two notes from further off. */
+  wakes(): void {
+    const c = this.music.tones();
+    this.bell(c[0] + 24, 0.04, 0.8, 0);
+    this.bell(c[2] + 24, 0.05, 1.3, 0.13);
+  }
+
   fall(): void {
     this.burst(700, 0.8, 0.07, 0.22);
     [...this.music.tones()].reverse().forEach((m, i) => this.bell(m, 0.085 - i * 0.012, 0.45, i * 0.13));

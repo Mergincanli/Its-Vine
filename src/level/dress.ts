@@ -9,7 +9,7 @@ import { Pen, arc, circle, ellipse, hash2, rect, ribbon, rng, smooth } from '../
 import { kit } from '../art/kit/index.ts';
 import '../art/kit/all.ts';
 import { blades, braid, hedge, limb, strands } from '../art/kit/foliage.ts';
-import { WALL_INK, bracket, brickwork, chimneyPot, cornice, engrave, hold, ladder, slates, snowCap, tallWindow } from '../art/kit/house.ts';
+import { WALL_INK, basketArm, bracket, brickwork, chimneyPot, cornice, engrave, hold, icicles, ladder, slates, snowCap, tallWindow } from '../art/kit/house.ts';
 import { contactGlow, ember, sparkle } from '../art/kit/light.ts';
 import { birdMark } from '../art/kit/life.ts';
 import { cloud, lightColumns, moon, neighbour, skyline, spire, streaks } from '../art/kit/sky.ts';
@@ -213,6 +213,12 @@ export function drawPiece(pen: Pen, p: Piece): void {
       return;
     case 'cornice':
       cornice(pen, b.x0 + 0.16, b.y0, b.x1 - 0.16, b.y1);
+      return;
+    case 'icicles':
+      icicles(pen, b.x0, b.y0, b.x1, b.y1, 3);
+      return;
+    case 'basket-arm':
+      basketArm(pen, b.x0, b.y0, b.x1, b.y1);
       return;
     case 'snow-cap':
       snowCap(pen, b.x0, b.y0, b.x1, b.y1 + 0.06, b.x0);
