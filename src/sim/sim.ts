@@ -158,6 +158,8 @@ export class Sim {
   state: 'play' | 'resprout' | 'done' = 'play';
   beat = 0;
   beatStart = 0;
+  /** The last stretch whose start has become the checkpoint. */
+  private safe = 0;
   runStart = 0;
   lantern = { x: 0, y: 0, grow: false, wither: false };
   /** True while moths sit on the tip: growth is blocked. */
@@ -177,6 +179,8 @@ export class Sim {
   /** Seconds the tip has been walled in while the player holds grow. */
   walled = 0;
   private backAcc = 0;
+  /** Seconds the whole vine has lain below the last checkpoint. */
+  private low = 0;
   private lastLoss = 'none';
   /** Lantern pull on the tip, in weights. */
   private pullX = 0;
@@ -1032,6 +1036,7 @@ export class Sim {
     if (!b.checkpoint) this.drunk.clear();
     // A beat start is its own safe ledge while practising the beat.
     this.checkpoint = { x: b.start.x, y: b.start.y, dir: b.start.dir, water: b.checkpoint };
+    this.safe = b.n;
   }
 
   private drink(w: Water): void {
@@ -1045,12 +1050,47 @@ export class Sim {
     this.events.push({ t: 'drink', id: w.id, x: w.x, y: w.y, max: this.maxLen });
   }
 
+  /** Whether the shoot itself has hold: one of its last three segments is rooted. */
+  private held(): boolean {
+    for (let i = this.segs.length - 1; i >= 0 && i >= this.segs.length - 3; i--) if (this.segs[i].root) return true;
+    return false;
+  }
+
+  /**
+   * The stretch the tip has come to, if it is a later one. The next counts as soon as it is
+   * touched. There is more than one way up a house, so any stretch beyond it counts too, once
+   * the shoot holds on there.
+   */
+  private reached(x: number, y: number): Beat | null {
+    const beats = this.level.beats;
+    for (let i = beats.length - 1; i > this.beat; i--) if (this.inZone(beats[i].zone, x, y) && (i === this.beat + 1 || this.held())) return beats[i];
+    return null;
+  }
+
+  private enter(b: Beat): void {
+    this.events.push({ t: 'beat_complete', beat: this.beat, seconds: (this.tick - this.beatStart) / STEP_HZ });
+    if (b.n > this.beat + 1 && b.checkpoint) {
+      // Another way up went past some water. The house was built for the length it gives.
+      for (const w of this.level.waters) {
+        if (!this.drunk.has(w.id)) {
+          this.drunk.add(w.id);
+          this.maxLen += this.cfg.waterGain;
+        }
+        if (w.id === b.checkpoint) break;
+      }
+    }
+    this.beat = b.n;
+    this.beatStart = this.tick;
+    this.events.push({ t: 'beat_start', beat: this.beat });
+  }
+
   beginResprout(cause: string): void {
     if (this.state !== 'play') return;
     for (const s of this.segs) this.dry(s);
     for (let i = this.segs.length - 1; i >= 0; i--) this.removeSeg(i);
     this.state = 'resprout';
     this.walled = 0;
+    this.low = 0;
     this.backAcc = 0;
     this.resproutTimer = Math.ceil(this.cfg.resproutSec * STEP_HZ);
     this.stats.falls++;
@@ -1203,12 +1243,13 @@ export class Sim {
       for (const w of this.level.waters) {
         if (!this.drunk.has(w.id) && hyp(tp.x - w.x, tp.y - w.y) <= w.r) this.drink(w);
       }
-      const next = this.level.beats[this.beat + 1];
-      if (next && this.inZone(next.zone, tp.x, tp.y)) {
-        this.events.push({ t: 'beat_complete', beat: this.beat, seconds: (this.tick - this.beatStart) / STEP_HZ });
-        this.beat = next.n;
-        this.beatStart = this.tick;
-        this.events.push({ t: 'beat_start', beat: this.beat });
+      const next = this.reached(tp.x, tp.y);
+      if (next) this.enter(next);
+      // the new stretch's start is where the vine comes up again, once it has held on there
+      const here = this.level.beats[this.beat];
+      if (here && this.safe < this.beat && this.held() && this.inZone(here.zone, tp.x, tp.y)) {
+        this.safe = this.beat;
+        this.checkpoint = { x: here.start.x, y: here.start.y, dir: here.start.dir, water: this.checkpoint.water };
       }
       if (this.inZone(this.level.goal, tp.x, tp.y)) {
         this.events.push({ t: 'beat_complete', beat: this.beat, seconds: (this.tick - this.beatStart) / STEP_HZ });
@@ -1222,6 +1263,12 @@ export class Sim {
         const out = tp.y < b.y0 - 1 || tp.x < b.x0 - 3 || tp.x > b.x1 + 3;
         if (out || (this.rootCount() === 0 && tp.y < this.checkpoint.y - c.fallDepth)) {
           this.beginResprout(out ? 'out' : this.lastLoss);
+        } else {
+          // a storey below the last checkpoint: nobody has to climb the same stretch twice
+          let top = -Infinity;
+          for (const s of this.segs) if (s.y > top) top = s.y;
+          this.low = top < this.checkpoint.y - c.lowDepth ? this.low + DT : 0;
+          if (this.low > c.lowSec) this.beginResprout('low');
         }
       }
     }

@@ -19,6 +19,7 @@ import { STAGE_H, STAGE_W, Stage, type DynMesh, type LayerSpec } from '../render
 import { moss } from '../art/kit/moss.ts';
 import { holdEdges, movingEdges } from '../level/edges.ts';
 import { Guide } from '../render/guide.ts';
+import { Waymarks } from '../render/waymarks.ts';
 import { CameraRig } from '../sim/camera.ts';
 import { CREDIT, DEFAULT_CONFIG, DT, type VineConfig } from '../sim/config.ts';
 import { loadPhysics } from '../sim/physics.ts';
@@ -209,6 +210,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   const trail = new Trail();
   const prog = new Progress(sim.beat);
   const guide = new Guide();
+  const marks = new Waymarks();
+  marks.reset(sim);
   const edges = holdEdges(level);
   let acc = 0;
   /** Where the camera stood when the finale began. */
@@ -256,6 +259,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     trail.reset();
     prog.reset(sim.beat);
     guide.reset();
+    marks.reset(sim);
+    if (!sandbox) marks.show(sim, inSight);
     if (!sandbox && !mode.mute) synth.music.play(sim.beat);
     replayAt = 0;
     keyPos = sim.beat;
@@ -278,7 +283,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   window.addEventListener('pointerdown', (e) => {
     synth.start();
     setPointer(e);
-    if (phase === 'opening' && phaseT > 0.6) endOpening();
+    if (marks.gliding) marks.skip(rig.x, rig.y);
+    else if (phase === 'opening' && phaseT > 0.6) endOpening();
     else if (phase === 'finale' && phaseT > 17) restart();
     if ((e.target as HTMLElement)?.tagName !== 'INPUT') e.preventDefault();
   });
@@ -316,6 +322,12 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     cam.zoom = 1;
   }
 
+  /** Whether a place is well inside the frame the camera is heading for. */
+  const inSight = (x: number, y: number): boolean => {
+    const c = rig.target(sim, lantern.x, lantern.y);
+    return Math.abs(x - c.x) < STAGE_W / 2 - 0.5 && Math.abs(y - c.y) < STAGE_H / 2 - 0.5;
+  };
+
   // ---------------------------------------------------------------- opening: the seed's fall
   const SEED_PATH: [number, number, number][] = [
     [0, 5.3, G.box.y1 + 0.14],
@@ -348,6 +360,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     phaseT = 0;
     keyPos = 0;
     snapCamera();
+    marks.show(sim, () => true);
     stage.setFade(0);
   }
 
@@ -375,9 +388,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     if (!sandbox) {
       prog.step(sim);
       synth.music.reach(sim.beat);
+      if (marks.step(sim, inSight)) synth.opens();
     }
     guide.step(sim, prog, DT);
-    open = clamp(open + (outside(sim) ? DT : -DT) * 1.2, 0, 1);
     for (const e of sim.events) {
       switch (e.t) {
         case 'grow':
@@ -408,6 +421,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           break;
         case 'resprout':
           synth.sprout();
+          marks.sprout(e.x, e.y);
           for (const s of sim.segs) born.set(s.id, simTime - 0.1 * (sim.segs.length - sim.segs.indexOf(s)));
           break;
         case 'jaws':
@@ -465,13 +479,17 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       stage.setFade(1 - smooth(0, 1.3, phaseT));
       if (phaseT >= 12) endOpening();
     } else {
-      if (phase === 'play' || phase === 'finale') {
+      if (!sandbox && marks.update(dt)) synth.wakes();
+      open = clamp(open + (outside(sim) ? dt : -dt) * 1.2, 0, 1);
+      if (marks.gliding) acc = 0;
+      else {
         acc += dt;
         let steps = 0;
         while (acc >= DT && steps < 6) {
           acc -= DT;
           steps++;
           stepSim(phase === 'finale' ? { x: lantern.x, y: lantern.y, grow: false, wither: false } : currentInput());
+          if (marks.gliding) break;
         }
         if (steps === 6) acc = 0;
       }
@@ -488,8 +506,9 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
         const a = clamp(acc / DT, 0, 1);
         const px = cam.x;
         const py = cam.y;
-        cam.x = mixn(rig.px, rig.x, a);
-        cam.y = mixn(rig.py, rig.y, a);
+        const away = marks.look(mixn(rig.px, rig.x, a), mixn(rig.py, rig.y, a));
+        cam.x = away.x;
+        cam.y = away.y;
         cam.vx = (cam.x - px) / Math.max(dt, 1e-3);
         cam.vy = (cam.y - py) / Math.max(dt, 1e-3);
       }
@@ -544,11 +563,12 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     // lights: the lantern first, then the nearest lamps
     const lights: { x: number; y: number; r: number; s: number }[] = [];
     if (showLantern) lights.push({ x: lx, y: ly, r: 1.1 + 0.6 * bright, s: 1 });
+    if (showLantern && !sandbox) lights.push({ x: marks.bud.x, y: marks.bud.y + 0.4, r: 1, s: 1 });
     const lamps = level.lamps
       .map((l) => ({ l, d: Math.hypot(l.x - cam.x, l.y - cam.y) }))
       .filter((q) => q.d < 12 * cam.zoom)
       .sort((a, b) => a.d - b.d)
-      .slice(0, 7);
+      .slice(0, 6);
     for (const { l } of lamps) {
       lights.push({ x: l.x, y: l.y, r: l.radius * 0.8, s: 1 });
       stage.halo(l.x, l.y, l.radius * 0.7, R.halo, 0.3);
@@ -584,7 +604,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       moss(pp, b.x0, b.y0, b.x1, b.y0, 0, -1, { seed: 6, cover: 0.6, size: 0.85, sprout: 0.3 });
       moss(pp, b.x1, b.y0, b.x1, b.y1, 1, 0, { seed: 7, cover: 0.8, size: 0.85, sprout: 0.2 });
     }
-    if (phase === 'play' && !sandbox) {
+    if (!sandbox && phase !== 'opening') marks.draw(pp, time, phase === 'play');
+    if (phase === 'play' && !sandbox && !marks.gliding) {
       guide.drawHolds(pp, sim, [...edges, ...movingEdges(sim)], lx, ly, time);
       guide.drawGlints(pp, level, cam.x, cam.y, time);
     }
@@ -618,12 +639,16 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
 
     const pl = dLantern.begin();
     if (showLantern) {
-      if (!sandbox) guide.drawHint(pl, sim, prog, time);
-      guide.drawAim(pl, sim, lx, ly, time);
-      guide.drawBumps(pl, sim, time);
-      guide.drawGauge(pl, sim, lx, ly, time);
-      drawLantern(pl, lx, ly, bright, time);
-      if (!replay) guide.drawLesson(pl, sim, cam.x, cam.y, lx, ly, time);
+      if (!sandbox) marks.drawLight(pl, cam.x, cam.y, time);
+      if (marks.gliding) drawLantern(pl, lx, ly, bright, time);
+      else {
+        if (!sandbox) guide.drawHint(pl, sim, prog, time);
+        guide.drawAim(pl, sim, lx, ly, time);
+        guide.drawBumps(pl, sim, time);
+        guide.drawGauge(pl, sim, lx, ly, time);
+        drawLantern(pl, lx, ly, bright, time);
+        if (!replay) guide.drawLesson(pl, sim, cam.x, cam.y, lx, ly, time, marks.edgeAt);
+      }
     }
     if (phase === 'opening') {
       const s = seedAt(phaseT);
@@ -795,7 +820,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       growRate: [1, 14, 0.5], turnDeg: [5, 60, 1], hover: [0.1, 1, 0.05], witherRate: [2, 30, 1], minLen: [1, 6, 1], startMax: [6, 40, 1],
       waterGain: [0, 10, 1], pull: [0, 6, 0.1], pullRange: [0.3, 3, 0.1], rootDelay: [0, 0.5, 0.01], rootReach: [0.01, 0.15, 0.005],
       rootStandoff: [0, 0.08, 0.005], rootSnap: [0.03, 0.4, 0.01], rootK: [100, 1500, 20], rootDamp: [0, 1, 0.05], rootCap: [1, 20, 0.5],
-      rootEase: [0.02, 1, 0.02], rootRegrow: [0, 2, 0.05], popGap: [0.01, 0.5, 0.01], fallDepth: [1, 12, 0.5], holdSec: [0.2, 3, 0.1],
+      rootEase: [0.02, 1, 0.02], rootRegrow: [0, 2, 0.05], popGap: [0.01, 0.5, 0.01], fallDepth: [1, 12, 0.5], lowDepth: [1, 12, 0.5], lowSec: [0.2, 5, 0.1], holdSec: [0.2, 3, 0.1],
       resproutSec: [0.1, 2, 0.1], frictionGrip: [0, 2, 0.05], frictionSlip: [0, 0.5, 0.01], bounce: [0, 1, 0.02], segLen: [0.25, 0.25, 0.01], segRadius: [0.09, 0.09, 0.01],
     };
     const head = document.createElement('div');
@@ -885,7 +910,12 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
 
   // Hooks for the screenshot and browser replay scripts: time is stepped by hand there.
   const w = window as unknown as Record<string, unknown>;
+  let gliding = false;
   w.__game = {
+    /** Let the camera go along to the next bud while time is stepped by hand: steps then no longer match the sim's. */
+    glide(on: boolean): void {
+      gliding = marks.glides = on;
+    },
     get sim() {
       return sim;
     },
@@ -894,6 +924,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
     /** Advance the opening or finale clock, or `n` sim steps with the given input, then draw once. */
     advance(n: number, input?: Input): void {
       paused = true;
+      marks.glides = gliding;
       for (let i = 0; i < n; i++) {
         if (phase === 'opening') update(DT);
         else {
@@ -919,7 +950,7 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
       phaseT = t;
     },
     music: () => synth.music.state(),
-    stats: () => ({ ...stage.stats, quality: stage.quality, bodies: sim.world.bodies.len(), beat: sim.beat, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
+    stats: () => ({ ...stage.stats, quality: stage.quality, bodies: sim.world.bodies.len(), beat: sim.beat, bud: marks.next, gliding: marks.gliding, segs: sim.segs.length, phase, offscreen, cam: [rig.x, rig.y], tip: sim.segs.length ? sim.tipPoint() : null }),
   };
   w.__ready = true;
 }

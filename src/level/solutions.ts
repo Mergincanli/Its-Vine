@@ -45,8 +45,28 @@ function* beat2(p: Pilot): Script {
   yield* p.hold(20);
 }
 
-/** 3. Iron balcony: up the window column, along the balcony's underside, swing to the pipe. */
+/** 3. Iron balcony: up the window column and onto the balcony, then by the basket arm to the pipe. */
 function* beat3(p: Pilot): Script {
+  yield* underBalcony(p);
+  // round the end and up onto the balcony
+  yield* p.creep([5.85, 11.3, 5.86, 11.75, 5.5, 11.85], 0.22, 500, 0.7);
+  yield* p.until(() => p.rootsIn(4.6, 11.55, 5.75, 11.62) >= 1, 400, 5.2, 11.6, true, 'balcony');
+  yield* p.hold(20);
+  // reach over to the arm, and from the arm to the pipe
+  yield* p.until(() => p.rootsIn(6.75, 11.95, 7.3, 12.17) >= 1, 700, 7.0, 12.35, true, 'basket arm');
+  yield* p.hold(20);
+  yield* p.until(() => p.rootsIn(7.95, 11.4, 8.25, 13.6) >= 1, 500, 8.3, 12.5, true, 'pipe');
+  yield* p.creep([7.86, 12.9], 0.25, 500, 0.7);
+  yield* p.until(() => p.sim.drunk.has('gutter'), 400, 7.9, 13.5, true, 'gutter drip');
+  yield* p.hold(20);
+  // round the gutter's near end and onto it
+  yield* p.creep([7.4, 13.42, 7.22, 13.7, 7.4, 14.0], 0.22);
+  yield* p.until(() => p.sim.beat >= 4, 300, 8.0, 13.8, true, 'gutter top');
+  yield* p.hold(15);
+}
+
+/** Up the window column to the right end of the balcony's underside. */
+function* underBalcony(p: Pilot): Script {
   yield* p.hold(15);
   // from the window ledge, a short tower to the sill's end, then straight up the stone surround
   const onSurround = () => p.rootsIn(3.9, 6.6, 4.0, 11.4);
@@ -59,6 +79,11 @@ function* beat3(p: Pilot): Script {
   yield* p.until(() => p.rootsIn(2.7, 11.35, 5.7, 11.45) >= 1, 500, 4.4, 12.3, true, 'balcony underside');
   yield* p.creep([4.6, 11.33, 5.1, 11.33, 5.5, 11.33], 0.3, 700, 0.9);
   yield* p.rooted(3, 5, 240);
+}
+
+/** 3, the bold way: hang from the balcony and swing to the pipe's foot. */
+export function* beat3swing(p: Pilot): Script {
+  yield* underBalcony(p);
   // let the vine hang: the tail lets go of the wall below as the tip goes down
   yield* p.until(() => p.tip().y < 9.3, 700, 5.85, 8.2, true, 'dangle');
   yield* p.hold(40);

@@ -64,6 +64,10 @@ export interface VineConfig {
   popGap: number;
   /** Falling this far below the last water with nothing rooted re-sprouts. */
   fallDepth: number;
+  /** The whole vine lying this far below the last checkpoint has fallen too, even if it caught hold. */
+  lowDepth: number;
+  /** Seconds it may lie there before it re-sprouts. */
+  lowSec: number;
   /** Seconds both buttons must be held to re-sprout. */
   holdSec: number;
   /** Seconds between the old vine drying and the new shoot. */
@@ -109,6 +113,8 @@ export const DEFAULT_CONFIG: VineConfig = {
   rootRegrow: 0.4,
   popGap: 0.07,
   fallDepth: 5,
+  lowDepth: 3,
+  lowSec: 1.5,
   holdSec: 1,
   resproutSec: 0.7,
   frictionGrip: 1.1,

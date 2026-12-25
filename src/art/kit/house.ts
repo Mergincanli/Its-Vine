@@ -1,9 +1,10 @@
 // The house. Backdrop pieces are drawn with soft lines close to the wall's own tone; only
 // things that can hold the vine get the full dark line and a lit top edge.
 import { rose, scroll, spiral } from '../curl.ts';
-import { drawLock, leaf, puff, softInk } from '../locks.ts';
+import { drawLock, leaf, puff, softInk, sprig } from '../locks.ts';
 import { ROLE as R, type Tone } from '../palette.ts';
 import { arc, archRect, circle, ellipse, hash2, move, rect, rng, rrect, smooth, type Pen, type Pts } from '../pen.ts';
+import { bloom, BUD, PETAL } from './flora.ts';
 import { defKit } from './index.ts';
 
 /** Line used on the backdrop: the ink pulled well into the wall. */
@@ -735,3 +736,53 @@ defKit({
     pen.fill(rect(o.x0 + 0.06, o.y1 - 0.005, o.x1 - 0.06, o.y1 + 0.035), R.warm1);
   },
 });
+
+/** Ice along an underside: a clear band and a row of icicles, lineless like everything slick. */
+export function icicles(pen: Pen, x0: number, y0: number, x1: number, y1: number, seed = 1): void {
+  const rnd = rng(seed * 131 + 7);
+  const h = y1 - y0;
+  // one dark body behind, so the row reads against a pale wall and a dark one
+  const run = (drop: number, dx: number, from: number, to: number, k: number) => {
+    const low: number[] = [];
+    let x = x0;
+    while (x < x1 - 0.02) {
+      const w = Math.min(x1 - x, 0.1 + rnd() * 0.13);
+      const d = drop * (0.35 + rnd() * rnd() * 1.25);
+      low.push(x, y0 + h * 0.2, x + w * 0.3, y0 - d * 0.35, x + w * 0.5 + dx, y0 - d, x + w * 0.7, y0 - d * 0.35);
+      x += w;
+    }
+    low.push(x1, y0 + h * 0.2);
+    pen.grad([x0, y1, ...low, x1, y1], from, to, 0, y1, 0, y0 - drop * k);
+  };
+  run(0.4, 0, R.water1, R.metal0, 1);
+  run(0.27, 0.01, R.snow1, R.water0, 0.8);
+  pen.grad([x0, y1 + 0.02, x0, y1 - h * 0.42, x1, y1 - h * 0.42, x1, y1 + 0.02], R.snow0, R.snow1, 0, y1, 0, y0);
+  // a few long lights
+  for (let x = x0 + 0.3; x < x1 - 0.2; x += 0.55 + rnd() * 0.7) pen.alpha(0.85).fill([x, y1 - h * 0.5, x + 0.022, y1 - h * 0.5, x + 0.012, y0 - 0.12 - rnd() * 0.1], R.snow0).alpha(1);
+}
+
+defKit({ id: 'icicles', group: 'house', w: 3, h: 1, draw: (pen) => icicles(pen, -1.3, 0.6, 1.3, 0.78) });
+
+/** A flower basket on an iron arm. The arm's bar holds; the basket only hangs there. */
+export function basketArm(pen: Pen, x0: number, y0: number, x1: number, y1: number): void {
+  const cx = (x0 + x1) / 2;
+  // only the bar gets the full dark line: nothing else here holds
+  const was = pen.ink;
+  pen.ink = SOFT_INK;
+  // the plate on the wall, and the scroll that carries the bar
+  pen.shape(ellipse(cx, y1 + 0.42, 0.1, 0.17, 18), R.wall2, 1, SOFT_INK);
+  pen.line(scroll(cx, y1 + 0.4, 0.2, 0.42, -1, 1.2), false, 3.4, SOFT_INK).line(scroll(cx, y1 + 0.4, 0.2, 0.42, -1, 1.2), false, 1.5, R.wall3);
+  pen.line([cx, y1 + 0.34, cx, y1], false, 3.4, SOFT_INK).line([cx, y1 + 0.34, cx, y1], false, 1.5, R.wall3);
+  for (const d of [-1, 1]) pen.line([cx + d * (x1 - x0) * 0.4, y0, cx + d * 0.2, y0 - 0.26], false, 1);
+  const by = y0 - 0.26;
+  const bowl = smooth([cx - 0.27, by, cx - 0.21, by - 0.2, cx, by - 0.29, cx + 0.21, by - 0.2, cx + 0.27, by], false, 4);
+  pen.fill(bowl, R.warm0).line(bowl, true, 1.2);
+  for (const d of [-0.12, 0, 0.12]) pen.line([cx + d * 1.4, by, cx + d * 0.9, by - 0.25 + Math.abs(d) * 0.5], false, 0.8);
+  // it spills over
+  for (const [dx, len, a] of [[-0.24, 0.42, -1.9], [-0.12, 0.3, -1.65], [0.2, 0.46, -1.2], [0.08, 0.26, -1.45]]) sprig(pen, cx + dx, by + 0.02, len, a, R.vivid0, 3, 2 + dx * 9);
+  for (const [dx, dy, r] of [[-0.23, 0.03, 0.125], [0.22, 0.04, 0.13], [0, 0.1, 0.15], [-0.11, 0.0, 0.1], [0.11, -0.01, 0.1]]) bloom(pen, cx + dx, by + dy, r, { n: 5, tones: dx > 0.1 ? BUD : PETAL, rot: dx * 9 });
+  pen.ink = was;
+  hold(pen, x0, y0, x1, y1);
+}
+
+defKit({ id: 'basket-arm', group: 'house', w: 1.6, h: 1.8, draw: (pen) => basketArm(pen, -0.225, 1, 0.225, 1.12) });
