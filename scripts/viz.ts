@@ -1,6 +1,7 @@
 // Draw a level and a strobe of vine frames to an SVG, then rasterise it to a PNG to look at.
 import { createRequire } from 'node:module';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { Frame } from '../src/sim/pilot.ts';
 import type { Level, Shape } from '../src/sim/types.ts';
 
@@ -73,5 +74,6 @@ export async function svgToPng(svg: string, out: string): Promise<void> {
   await page.setContent(`<body style="margin:0">${svg}</body>`);
   await page.screenshot({ path: out });
   await browser.close();
+  mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out.replace(/\.png$/, '.svg'), svg);
 }

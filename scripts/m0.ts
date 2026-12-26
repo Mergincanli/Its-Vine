@@ -10,7 +10,7 @@ import { configFor } from '../src/level/index.ts';
 import { strobeSvg, svgToPng } from './viz.ts';
 
 const R = await loadPhysics();
-const OUT = process.env.VIZ ?? '/tmp/claude-0/s/647297220476/scratchpad/viz';
+const OUT = process.env.VIZ ?? 'viz';
 export const SANDBOX_CFG = { ...DEFAULT_CONFIG, ...configFor('sandbox') };
 
 function* toLedgeA(p: Pilot): Script {

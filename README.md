@@ -8,6 +8,8 @@ The vine is a chain of jointed physics bodies. Everything you see is drawn by co
 no image or font files. The piano piece, "A Windowful of Sun", is recorded and follows the
 player up the house; every other sound is synthesised.
 
+**Play it: https://mergincanli.github.io/Its-Vine/** (desktop browser, mouse, sound on)
+
 ## Play
 
 | Input | Action |
@@ -80,7 +82,9 @@ any folder on any static host:
 2. Upload the contents of `dist/` to the host (GitHub Pages, Netlify, an S3 bucket, any web server).
 3. Open `index.html` over http(s). It will not run from `file://`, because browsers block module scripts there.
 
-Nothing is deployed by this repository.
+The live page is GitHub Pages serving the `gh-pages` branch, which holds only the contents of
+`dist/` and an empty `.nojekyll`. A push to `main` does not change it: to update the page, build,
+then commit the new `dist/` to `gh-pages`.
 
 ## Dev pages
 

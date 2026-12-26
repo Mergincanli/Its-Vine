@@ -21,7 +21,7 @@ const opt = (name: string): string | undefined => {
   const i = args.indexOf(`--${name}`);
   return i >= 0 ? args[i + 1] : undefined;
 };
-const OUT = process.env.VIZ ?? '/tmp/claude-0/s/647297220476/scratchpad/viz';
+const OUT = process.env.VIZ ?? 'viz';
 const level = houseLevel();
 
 async function runBeat(n: number, way = BEAT_SCRIPTS[n], name = `beat${n}`): Promise<boolean> {
