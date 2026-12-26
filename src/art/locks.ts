@@ -229,12 +229,14 @@ export function puff(pen: Pen, cx: number, cy: number, rx: number, ry: number, o
     sprig(pen, ex, ey, L * (0.55 + rnd() * 0.35), a + (rnd() - 0.5) * 0.7, tones[1 + Math.floor(rnd() * (tones.length - 1))], 2, Math.floor(rnd() * 9999));
   }
 
-  const rings = Math.max(2, Math.round(m / (L * 0.5)));
+  // Leaves are counted by how many fit, so a wide bush of tiny leaves would need millions of
+  // them. The largest in the game has 32 a ring, 3 rings and 20 below: nothing passes twice that.
+  const rings = Math.min(6, Math.max(2, Math.round(m / (L * 0.5))));
   for (let k = 0; k < rings; k++) {
     const rho = 1 - k / rings;
     const len = L * (0.8 + 0.36 * rho);
     const arcLen = spread * 2 * ((rx + ry) / 2) * Math.max(0.3, rho);
-    const count = Math.max(3, Math.round(arcLen / (len * 0.36)));
+    const count = Math.min(64, Math.max(3, Math.round(arcLen / (len * 0.36))));
     const off = rnd() * 0.5;
     // draw from the far ends toward the middle, so the crown overlaps the sides
     const order: number[] = [];
@@ -273,7 +275,7 @@ export function puff(pen: Pen, cx: number, cy: number, rx: number, ry: number, o
   const back = aim + Math.PI;
   const ax = -Math.sin(aim);
   const ay = Math.cos(aim);
-  const skirt = Math.max(5, Math.round((rx * 1.3) / (L * 0.24)));
+  const skirt = Math.min(40, Math.max(5, Math.round((rx * 1.3) / (L * 0.24))));
   for (let q = 0; q < skirt; q++) {
     const i = q % 2 ? skirt - 1 - (q >> 1) : q >> 1;
     const f = (i + (rnd() - 0.5) * 0.7) / (skirt - 1) - 0.5;

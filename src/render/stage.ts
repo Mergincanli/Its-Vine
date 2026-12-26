@@ -340,8 +340,7 @@ export class DynMesh {
   }
 
   begin(): Pen {
-    this.pen.ops.length = 0;
-    return this.pen;
+    return this.pen.clear();
   }
 
   end(): void {

@@ -720,10 +720,13 @@ defKit({
   sample: { x0: -0.7, y0: 0.4, x1: 0.7, y1: 0.68, full: 1 },
   draw(pen, o) {
     const w = o.x1 - o.x0;
-    if (o.full > 0) {
+    if (o.full > 0.01) {
       const f = Math.min(1, o.full);
       const cx = (o.x0 + o.x1) / 2;
-      puff(pen, cx, o.y1 + 0.02 * f, w * 0.54, 0.24 * f, { seed: 4, lock: 0.2 * f, sprigs: 0.8, sway: 0.4 });
+      // the full bush, scaled up out of the soil: it has the same leaves at every size
+      pen.push(cx, o.y1, 0, 0.35 + 0.65 * f, f);
+      puff(pen, 0, 0.02, w * 0.54, 0.24, { seed: 4, lock: 0.2, sprigs: 0.8, sway: 0.4 });
+      pen.pop();
       for (let i = 0; i < 7; i++) {
         const u = (i + 0.5) / 7;
         const r = (0.07 + (i % 3) * 0.022) * Math.max(0, Math.min(1, f * 1.8 - 0.5 - (i % 4) * 0.12));

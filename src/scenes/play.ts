@@ -874,6 +874,8 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
   }
 
   function frame(now: number): void {
+    // asked for first, so that one frame going wrong can never stop the game
+    requestAnimationFrame(frame);
     const gap = now - last;
     // the first frame can be stamped before loading ended: time must never run backwards
     const dt = paused ? 0 : clamp(gap / 1000, 0, 0.1);
@@ -897,7 +899,6 @@ export async function start(root: HTMLElement, mode: Mode): Promise<void> {
           (sandbox ? '\nleft: grow   right: wither back   both for 1 s: re-sprout' : '');
       }
     }
-    requestAnimationFrame(frame);
   }
   // Send every drawing to the graphics card now, so the opening's pan never stops to load one.
   stage.warmUp();
