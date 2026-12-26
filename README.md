@@ -189,6 +189,12 @@ the real one. The phrase starts in `src/audio/places.ts` were measured from the 
 **Clumsy players.** `node scripts/stuck.ts` lets bots with poor aim loose in every stretch and
 reports each time holding the button did nothing for more than a second.
 
+**The ending.** `node scripts/ending.ts [player]` lets a clumsy player reach the window in the
+built page and then builds every frame a 60 Hz screen would show, up to the credits. It fails if
+anything throws, a frame takes too long, or the vine leaves the wall. `tests/ending.test.ts`
+checks the same things without a browser: whatever grows from nothing must be cheap at every
+size, and the vine must still be on the wall 20 seconds after the win.
+
 **Lost players.** `node scripts/lost.ts --who=up` lets loose bots who only know that up is good;
 `--who=bud` bots follow the light, badly. It counts who reaches the next checkpoint and how long
 that takes (`--show` says where the others were).

@@ -233,9 +233,14 @@ export class Pen {
     return this;
   }
 
+  /** Empty, and back to the plain state, whatever the last drawing left behind. */
   clear(): this {
     this.ops.length = 0;
     this.texts.length = 0;
+    this.m = [1, 0, 0, 1, 0, 0];
+    this.stack.length = 0;
+    this.pv.on = false;
+    this.alphaNow = 1;
     return this;
   }
 }

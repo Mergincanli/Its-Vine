@@ -1185,8 +1185,9 @@ export class Sim {
     // Physics.
     const dt = DT / c.substeps;
     for (let s = 0; s < c.substeps; s++) {
+      // the roots hold through the ending too: what has arrived stays where it is
+      if (this.state !== 'resprout' && this.segs.length > 0) this.rootForces(dt);
       if (this.state === 'play' && this.segs.length > 0) {
-        this.rootForces(dt);
         const tip = this.tip;
         const t = tip.body.translation();
         const a = tip.body.rotation() + HALF_PI;
